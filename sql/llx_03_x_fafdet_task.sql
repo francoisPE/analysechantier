@@ -25,6 +25,7 @@ base_faf AS (
         fafdet.pu_ht AS subprice,
         fafdet.total_ht,
         fafdet.fk_product AS prod_id,
+        COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod_line.accountancy_code_buy, ''), '600000') AS account_number,
         COALESCE(faf.fk_projet, cde.fk_projet, 0) AS resolved_projet_id,
         COALESCE(fafdet_ext.linktask, 0) AS manual_task_id
     FROM llx_facture_fourn faf
@@ -42,7 +43,6 @@ base_faf AS (
       AND faf.type != 3
       AND src_faf_ac.rowid IS NULL
       AND fafdet.product_type != 9
-      AND COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod_line.accountancy_code_buy, ''), '600000') LIKE '6%'
 )
 SELECT
     b.faf,
@@ -61,6 +61,7 @@ SELECT
     b.qty,
     b.subprice,
     b.total_ht,
+    b.account_number,
     prod.rowid AS prod_id,
     prod.ref AS prod_ref,
     prod.label AS prod_label,

@@ -16,13 +16,25 @@ $langs->loadLangs(array("admin", "analysechantier@analysechantier"));
 $action = GETPOST('action', 'aZ09');
 
 if ($action == 'update') {
-    $thm = price2num(GETPOST('MAIN_TASK_COUTHORAIREMOYEN', 'alpha'));
-    $hpj = price2num(GETPOST('MAIN_TASK_HEURE_JOUR', 'alpha'));
+    $thm   = price2num(GETPOST('MAIN_TASK_COUTHORAIREMOYEN', 'alpha'));
+    $hpj   = price2num(GETPOST('MAIN_TASK_HEURE_JOUR', 'alpha'));
     $seuil = price2num(GETPOST('ANALYSECHANTIER_SEUIL_ECART', 'alpha'));
+
+    $cpt_penalite    = preg_replace('/[^0-9,]/', '', GETPOST('ANALYSECHANTIER_COMPTES_PENALITE', 'alpha'));
+    $cpt_rg          = preg_replace('/[^0-9,]/', '', GETPOST('ANALYSECHANTIER_COMPTES_RG', 'alpha'));
+    $cpt_cie         = preg_replace('/[^0-9,]/', '', GETPOST('ANALYSECHANTIER_COMPTES_CIE', 'alpha'));
+    $cpt_revision    = preg_replace('/[^0-9,]/', '', GETPOST('ANALYSECHANTIER_COMPTES_REVISION', 'alpha'));
+    $cpt_cotraitance = preg_replace('/[^0-9,]/', '', GETPOST('ANALYSECHANTIER_COMPTES_COTRAITANCE', 'alpha'));
 
     dolibarr_set_const($db, 'MAIN_TASK_COUTHORAIREMOYEN', $thm, 'chaine', 0, '', $conf->entity);
     dolibarr_set_const($db, 'MAIN_TASK_HEURE_JOUR', $hpj, 'chaine', 0, '', $conf->entity);
     dolibarr_set_const($db, 'ANALYSECHANTIER_SEUIL_ECART', $seuil, 'chaine', 0, '', $conf->entity);
+
+    dolibarr_set_const($db, 'ANALYSECHANTIER_COMPTES_PENALITE', $cpt_penalite, 'chaine', 0, '', $conf->entity);
+    dolibarr_set_const($db, 'ANALYSECHANTIER_COMPTES_RG', $cpt_rg, 'chaine', 0, '', $conf->entity);
+    dolibarr_set_const($db, 'ANALYSECHANTIER_COMPTES_CIE', $cpt_cie, 'chaine', 0, '', $conf->entity);
+    dolibarr_set_const($db, 'ANALYSECHANTIER_COMPTES_REVISION', $cpt_revision, 'chaine', 0, '', $conf->entity);
+    dolibarr_set_const($db, 'ANALYSECHANTIER_COMPTES_COTRAITANCE', $cpt_cotraitance, 'chaine', 0, '', $conf->entity);
 
     setEventMessages($langs->trans("SetupSaved"), null, 'mesgs');
 }
@@ -32,14 +44,22 @@ llxHeader('', 'Configuration Analyse Chantier');
 $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?restore_lastsearch_values=1">'.$langs->trans("BackToModuleList").'</a>';
 print load_fiche_titre('Configuration du module Analyse Chantier', $linkback, 'title_setup');
 
-$val_thm = (getDolGlobalString('MAIN_TASK_COUTHORAIREMOYEN') !== '') ? getDolGlobalFloat('MAIN_TASK_COUTHORAIREMOYEN') : 30;
-$val_hpj = (getDolGlobalFloat('MAIN_TASK_HEURE_JOUR') > 0) ? getDolGlobalFloat('MAIN_TASK_HEURE_JOUR') : 7;
+$val_thm   = (getDolGlobalString('MAIN_TASK_COUTHORAIREMOYEN') !== '') ? getDolGlobalFloat('MAIN_TASK_COUTHORAIREMOYEN') : 30;
+$val_hpj   = (getDolGlobalFloat('MAIN_TASK_HEURE_JOUR') > 0) ? getDolGlobalFloat('MAIN_TASK_HEURE_JOUR') : 7;
 $val_seuil = (getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_SEUIL_ECART') : 0.01;
+
+$val_penalite    = getDolGlobalString('ANALYSECHANTIER_COMPTES_PENALITE');
+$val_rg          = getDolGlobalString('ANALYSECHANTIER_COMPTES_RG') ?: '4117';
+$val_cie         = getDolGlobalString('ANALYSECHANTIER_COMPTES_CIE');
+$val_revision    = getDolGlobalString('ANALYSECHANTIER_COMPTES_REVISION');
+$val_cotraitance = getDolGlobalString('ANALYSECHANTIER_COMPTES_COTRAITANCE') ?: '7';
 
 print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="update">';
 
+// SECTION 1 : PARAMETRES GENERAUX
+print load_fiche_titre('1. Paramètres généraux & tolérances', '', '');
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
 print '<td>Paramètre</td>';
@@ -64,7 +84,47 @@ print '<td><strong>ANALYSECHANTIER_SEUIL_ECART</strong></td>';
 print '<td>Seuil de tolérance (€ HT) en dessous duquel un écart d\'arrondi est considéré comme valide (vert)</td>';
 print '<td class="right"><input type="number" step="any" min="0" name="ANALYSECHANTIER_SEUIL_ECART" value="'.$val_seuil.'" class="flat width100 right"> €</td>';
 print '</tr>';
+print '</table><br>';
 
+// SECTION 2 : COMPTES SPECIAUX
+print load_fiche_titre('2. Comptes comptables spéciaux (Colonnes dédiées & Cotraitance)', '', '');
+print '<div class="opacitymedium small" style="margin-bottom: 6px;">Saisissez les préfixes ou numéros de comptes complets séparés par des virgules (ex. : <code>4117</code> ou <code>7081,7082</code>).</div>';
+print '<table class="noborder centpercent">';
+print '<tr class="liste_titre">';
+print '<td>Type de ligne</td>';
+print '<td>Constante Dolibarr</td>';
+print '<td class="right">Numéros / Préfixes de comptes</td>';
+print '</tr>';
+
+print '<tr class="oddeven">';
+print '<td><strong>Pénalités (FAC)</strong></td>';
+print '<td><code>ANALYSECHANTIER_COMPTES_PENALITE</code></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_PENALITE" value="'.dol_escape_htmltag($val_penalite).'" placeholder="ex: 7081,6712" class="flat width200 right"></td>';
+print '</tr>';
+
+print '<tr class="oddeven">';
+print '<td><strong>Retenue de Garantie (RG - FAC)</strong></td>';
+print '<td><code>ANALYSECHANTIER_COMPTES_RG</code></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_RG" value="'.dol_escape_htmltag($val_rg).'" placeholder="ex: 4117" class="flat width200 right"></td>';
+print '</tr>';
+
+print '<tr class="oddeven">';
+print '<td><strong>CIE (FAC)</strong></td>';
+print '<td><code>ANALYSECHANTIER_COMPTES_CIE</code></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_CIE" value="'.dol_escape_htmltag($val_cie).'" placeholder="ex: 7085" class="flat width200 right"></td>';
+print '</tr>';
+
+print '<tr class="oddeven">';
+print '<td><strong>Révision de prix (FAC)</strong></td>';
+print '<td><code>ANALYSECHANTIER_COMPTES_REVISION</code></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_REVISION" value="'.dol_escape_htmltag($val_revision).'" placeholder="ex: 7049" class="flat width200 right"></td>';
+print '</tr>';
+
+print '<tr class="oddeven">';
+print '<td><strong>Cotraitance (FAF déduite du CA)</strong></td>';
+print '<td><code>ANALYSECHANTIER_COMPTES_COTRAITANCE</code></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_COTRAITANCE" value="'.dol_escape_htmltag($val_cotraitance).'" placeholder="ex: 7049,7" class="flat width200 right"></td>';
+print '</tr>';
 print '</table>';
 
 print '<div class="center"><br><input type="submit" class="button" value="'.$langs->trans("Save").'"></div>';
