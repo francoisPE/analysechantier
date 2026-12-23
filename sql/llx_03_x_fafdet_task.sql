@@ -32,14 +32,17 @@ base_faf AS (
     LEFT JOIN llx_societe_remise_except rem_ac ON rem_ac.fk_invoice_supplier_line = fafdet.rowid
     LEFT JOIN llx_facture_fourn src_faf_ac ON src_faf_ac.rowid = rem_ac.fk_invoice_supplier_source AND src_faf_ac.type = 3
     LEFT JOIN llx_facture_fourn_det_extrafields fafdet_ext ON fafdet_ext.fk_object = fafdet.rowid
+    LEFT JOIN llx_accounting_account aa ON aa.rowid = fafdet.fk_code_ventilation
+    LEFT JOIN llx_product prod_line ON prod_line.rowid = fafdet.fk_product
     LEFT JOIN (
         SELECT faf, MIN(cde) AS cde FROM llx_x_cdefaf GROUP BY faf
     ) cdefaf ON cdefaf.faf = faf.rowid
     LEFT JOIN llx_commande_fournisseur cde ON cde.rowid = cdefaf.cde
-    WHERE faf.fk_statut IN (1, 2)
+    WHERE faf.fk_statut > 0
       AND faf.type != 3
       AND src_faf_ac.rowid IS NULL
       AND fafdet.product_type != 9
+      AND COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod_line.accountancy_code_buy, ''), '600000') LIKE '6%'
 )
 SELECT
     b.faf,

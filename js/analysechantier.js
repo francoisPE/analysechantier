@@ -1,146 +1,179 @@
-$(document).ready(function() {
-    // 1. Filtrage dynamique sur la page Orphelins
-    $(document).on("change", "select[name='projet_id']", function() {
-        var projId = $(this).val();
-        var container = $(this).closest(".div-table-responsive");
-        var tasksByProject = container.data("tasks") || {};
-        var taskSelects = container.find("select[name^='line_task']");
+<?php
+if (!defined('NOREQUIREUSER')) define('NOREQUIREUSER', '1');
+if (!defined('NOREQUIREDB')) define('NOREQUIREDB', '1');
+if (!defined('NOREQUIRESOC')) define('NOREQUIRESOC', '1');
+if (!defined('NOREQUIRETRAN')) define('NOREQUIRETRAN', '1');
+if (!defined('NOCSRFCHECK')) define('NOCSRFCHECK', '1');
+if (!defined('NOTOKENRENEWAL')) define('NOTOKENRENEWAL', '1');
+if (!defined('NOLOGIN')) define('NOLOGIN', '1');
+if (!defined('NOREQUIREMENU')) define('NOREQUIREMENU', '1');
+if (!defined('NOREQUIREHTML')) define('NOREQUIREHTML', '1');
+if (!defined('NOREQUIREAJAX')) define('NOREQUIREAJAX', '1');
 
-        taskSelects.empty();
-        taskSelects.append('<option value="0">-- Choisir la tâche --</option>');
+$res = 0;
+if (!$res && file_exists("../main.inc.php")) $res = @include "../main.inc.php";
+if (!$res && file_exists("../../main.inc.php")) $res = @include "../../main.inc.php";
+if (!$res && file_exists("../../../main.inc.php")) $res = @include "../../../main.inc.php";
 
-        if (projId > 0 && tasksByProject[projId]) {
-            $.each(tasksByProject[projId], function(index, task) {
-                taskSelects.append($("<option></option>").attr("value", task.id).text(task.label));
-            });
-        }
-        taskSelects.trigger("change");
-    });
+header('Content-Type: application/javascript; charset=UTF-8');
 
-    // Fonction utilitaire de sauvegarde AJAX + rafraichissement du recapitulatif
-    function saveFormAjax(form, isOrphelinPage) {
-        var url = form.attr("action") || window.location.href;
-        var formData = form.serialize() + "&ajax=1";
-        var submitBtn = form.find("input[type='submit'], button[type='submit']");
-        var originalText = submitBtn.val() || submitBtn.text();
-
-        submitBtn.prop("disabled", true);
-        if (submitBtn.is("input")) submitBtn.val("Enregistrement...");
-        else submitBtn.text("Enregistrement...");
-
-        $.ajax({
-            type: "POST",
-            url: url,
-            data: formData,
-            dataType: "json",
-            success: function(response) {
-                if (response && response.status === "ok") {
-                    if (typeof $.jnotify === "function") {
-                        $.jnotify(response.message, "ok");
-                    }
-
-                    if (isOrphelinPage) {
-                        var parentProjectBox = form.closest(".cadre-projet-orphelin");
-                        form.fadeOut(300, function() {
-                            $(this).remove();
-                            if (parentProjectBox.length > 0 && parentProjectBox.find("form").length === 0) {
-                                parentProjectBox.fadeOut(200, function() { $(this).remove(); });
-                            }
-                        });
-                    } else {
-                        form.find("table").css("outline", "2px solid #28a745");
-                        setTimeout(function() {
-                            form.find("table").css("outline", "none");
-                        }, 1000);
-
-                        if ($("#recap-container").length > 0) {
-                            $("#recap-container").css("opacity", "0.5").load(window.location.href + " #recap-container > *", function() {
-                                $(this).css("opacity", "1");
-                            });
-                        }
-                    }
-                } else {
-                    var errMsg = (response && response.message) ? response.message : "Erreur lors de l'enregistrement.";
-                    if (typeof $.jnotify === "function") {
-                        $.jnotify(errMsg, "error", true);
-                    } else {
-                        alert(errMsg);
-                    }
-                }
-            },
-            error: function() {
-                alert("Erreur de communication avec le serveur.");
-            },
-            complete: function() {
-                submitBtn.prop("disabled", false);
-                if (submitBtn.is("input")) submitBtn.val(originalText);
-                else submitBtn.text(originalText);
-            }
-        });
+$seuil = (getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_SEUIL_ECART') : 0.01;
+$url_controle = dol_buildpath('/analysechantier/tabs/controle.php', 1);
+?>
+jQuery(document).ready(function($) {
+    if (window.location.href.indexOf('/analysechantier/') === -1) {
+        return;
     }
 
-    // 2. Interception de la soumission des formulaires
-    $(document).on("submit", "form.ajax-save-form", function(e) {
-        e.preventDefault();
-        var isOrphelin = $(this).hasClass("is-orphelin-form");
-        saveFormAjax($(this), isOrphelin);
-    });
+    var seuilEcart = <?php echo json_encode((float) $seuil); ?>;
+    var urlControle = <?php echo json_encode($url_controle); ?>;
 
-    // 3. Bouton "Affecter tout" (Devis & Factures Fournisseurs)
-    $(document).on("click", ".btn-assign-all-devis", function(e) {
-        e.preventDefault();
-        var form = $(this).closest("form");
-        var taskId = form.find(".assign-all-devis").val();
-        if (taskId !== "") {
-            form.find("select[name^='dev_line_task']").val(taskId);
-            form.submit();
-        } else {
-            alert("Veuillez d'abord sélectionner une tâche dans la liste.");
-        }
-    });
+    function parseMontant(text) {
+        if (!text) return 0;
+        var cleaned = text.replace(/€/g, '')
+                          .replace(/\s+/g, '')
+                          .replace(/\u00a0/g, '')
+                          .replace(/,/g, '.')
+                          .replace(/[^0-9.-]/g, '');
+        var val = parseFloat(cleaned);
+        return isNaN(val) ? 0 : val;
+    }
 
-    // 4. Bouton "Affecter section" (Chapitres/Titres de Devis)
-    $(document).on("click", ".btn-assign-section-devis", function(e) {
-        e.preventDefault();
-        var currentRow = $(this).closest("tr");
-        var taskId = currentRow.find(".assign-section-devis").val();
-        if (taskId !== "") {
-            var nextRows = currentRow.nextAll("tr");
-            nextRows.each(function() {
-                if ($(this).hasClass("row-titre-devis")) {
-                    return false;
+    function formatEcart(val) {
+        return val.toFixed(2).replace('.', ',') + ' €';
+    }
+
+    function createBadge(reasons, year) {
+        var title = reasons.join(' | ');
+        var targetUrl = urlControle + '?only_alerts=1' + (year ? '&year=' + year : '');
+        return ' <a href="' + targetUrl + '" class="ac-js-badge" title="' + title.replace(/"/g, '&quot;') + '">' +
+               '<span class="badge badge-status8 marginleftonlyshort">!</span></a>';
+    }
+
+    var currentYear = $('input[name="year"]').val() || '';
+
+    // 1. Contrôle dynamique des tableaux sur tabs/controle.php
+    $('table.tagtable.liste').each(function() {
+        var $table = $(this);
+        var headers = [];
+
+        $table.find('tr.liste_titre').last().find('th').each(function(idx) {
+            headers[idx] = $(this).text().trim();
+        });
+
+        var idxDispFac = headers.indexOf('FAC Dispatché');
+        var idxOrphFac = headers.indexOf('FAC Orphelin');
+        var idxTabFac  = headers.indexOf('llx_facture');
+        var idxCptFac  = headers.indexOf('Compta FAC');
+
+        var idxDispFaf = headers.indexOf('FAF Dispatché');
+        var idxOrphFaf = headers.indexOf('FAF Orphelin');
+        var idxTabFaf  = headers.indexOf('llx_facture_fourn');
+        var idxCptFaf  = headers.indexOf('Compta FAF');
+
+        if (idxDispFac !== -1 && idxTabFac !== -1) {
+            var anyMonthAlertFac = false;
+            var anyMonthAlertFaf = false;
+
+            // Vérification ligne par ligne sur les mois (tr.oddeven)
+            $table.find('tr.oddeven').each(function() {
+                var $cells = $(this).find('td');
+                if ($cells.length === 0) return;
+
+                // --- VENTES (FAC) ---
+                var dispFac = parseMontant($cells.eq(idxDispFac).text());
+                var orphFac = idxOrphFac !== -1 ? parseMontant($cells.eq(idxOrphFac).text()) : 0;
+                var tabFac  = parseMontant($cells.eq(idxTabFac).text());
+                var cptFac  = idxCptFac !== -1 ? parseMontant($cells.eq(idxCptFac).text()) : 0;
+
+                var reasonsFac = [];
+                if (Math.abs(orphFac) >= seuilEcart) {
+                    reasonsFac.push('FAC Orphelin non ventilé : ' + formatEcart(orphFac));
                 }
-                $(this).find("select[name^='dev_line_task']").val(taskId);
+                var diffTabFac = (dispFac + orphFac) - tabFac;
+                if (Math.abs(diffTabFac) >= seuilEcart) {
+                    reasonsFac.push('Écart vs llx_facture : ' + formatEcart(diffTabFac));
+                }
+                // Ignorer la compta si non encore transférée (Math.abs(cptFac) < seuilEcart)
+                if (idxCptFac !== -1 && Math.abs(cptFac) >= seuilEcart && Math.abs(dispFac - cptFac) >= seuilEcart) {
+                    reasonsFac.push('Écart vs Compta FAC : ' + formatEcart(dispFac - cptFac));
+                }
+
+                if (reasonsFac.length > 0) {
+                    anyMonthAlertFac = true;
+                    if ($cells.eq(idxDispFac).find('.ac-js-badge').length === 0) {
+                        $cells.eq(idxDispFac).append(createBadge(reasonsFac, currentYear));
+                        $cells.eq(idxDispFac).css('background-color', '#fff4f4');
+                    }
+                }
+
+                // --- ACHATS (FAF) ---
+                if (idxDispFaf !== -1 && idxTabFaf !== -1) {
+                    var dispFaf = parseMontant($cells.eq(idxDispFaf).text());
+                    var orphFaf = idxOrphFaf !== -1 ? parseMontant($cells.eq(idxOrphFaf).text()) : 0;
+                    var tabFaf  = parseMontant($cells.eq(idxTabFaf).text());
+                    var cptFaf  = idxCptFaf !== -1 ? parseMontant($cells.eq(idxCptFaf).text()) : 0;
+
+                    var reasonsFaf = [];
+                    if (Math.abs(orphFaf) >= seuilEcart) {
+                        reasonsFaf.push('FAF Orphelin non ventilé : ' + formatEcart(orphFaf));
+                    }
+                    var diffTabFaf = (dispFaf + orphFaf) - tabFaf;
+                    if (Math.abs(diffTabFaf) >= seuilEcart) {
+                        reasonsFaf.push('Écart vs llx_facture_fourn : ' + formatEcart(diffTabFaf));
+                    }
+                    // Ignorer la compta si non encore transférée (Math.abs(cptFaf) < seuilEcart)
+                    if (idxCptFaf !== -1 && Math.abs(cptFaf) >= seuilEcart && Math.abs(dispFaf - cptFaf) >= seuilEcart) {
+                        reasonsFaf.push('Écart vs Compta FAF : ' + formatEcart(dispFaf - cptFaf));
+                    }
+
+                    if (reasonsFaf.length > 0) {
+                        anyMonthAlertFaf = true;
+                        if ($cells.eq(idxDispFaf).find('.ac-js-badge').length === 0) {
+                            $cells.eq(idxDispFaf).append(createBadge(reasonsFaf, currentYear));
+                            $cells.eq(idxDispFaf).css('background-color', '#fff4f4');
+                        }
+                    }
+                }
             });
-            $(this).closest("form").submit();
-        } else {
-            alert("Veuillez d'abord sélectionner une tâche pour cette section.");
+
+            // Vérification de la ligne de Total Projet (tr.liste_total)
+            $table.find('tr.liste_total').each(function() {
+                var $cells = $(this).find('td');
+                if ($cells.length === 0) return;
+
+                var dispFac = parseMontant($cells.eq(idxDispFac).text());
+                var orphFac = idxOrphFac !== -1 ? parseMontant($cells.eq(idxOrphFac).text()) : 0;
+                var tabFac  = parseMontant($cells.eq(idxTabFac).text());
+                var diffTotFac = (dispFac + orphFac) - tabFac;
+
+                if ((anyMonthAlertFac || Math.abs(diffTotFac) >= seuilEcart) && $cells.eq(idxDispFac).find('.ac-js-badge').length === 0) {
+                    var msgFac = Math.abs(diffTotFac) >= seuilEcart ? ['Écart total vs llx_facture : ' + formatEcart(diffTotFac)] : ['Écart ou orphelins détectés sur un ou plusieurs mois'];
+                    $cells.eq(idxDispFac).append(createBadge(msgFac, currentYear));
+                    $cells.eq(idxDispFac).css('background-color', '#fff4f4');
+                }
+
+                if (idxDispFaf !== -1 && idxTabFaf !== -1) {
+                    var dispFaf = parseMontant($cells.eq(idxDispFaf).text());
+                    var orphFaf = idxOrphFaf !== -1 ? parseMontant($cells.eq(idxOrphFaf).text()) : 0;
+                    var tabFaf  = parseMontant($cells.eq(idxTabFaf).text());
+                    var diffTotFaf = (dispFaf + orphFaf) - tabFaf;
+
+                    if ((anyMonthAlertFaf || Math.abs(diffTotFaf) >= seuilEcart) && $cells.eq(idxDispFaf).find('.ac-js-badge').length === 0) {
+                        var msgFaf = Math.abs(diffTotFaf) >= seuilEcart ? ['Écart total vs llx_facture_fourn : ' + formatEcart(diffTotFaf)] : ['Écart ou orphelins détectés sur un ou plusieurs mois'];
+                        $cells.eq(idxDispFaf).append(createBadge(msgFaf, currentYear));
+                        $cells.eq(idxDispFaf).css('background-color', '#fff4f4');
+                    }
+                }
+            });
         }
     });
 
-    // 5. Affecter tout un Tiers a un Projet (Orphelins Bloc 1)
-    $(document).on("click", ".btn-assign-tiers-projet", function(e) {
-        e.preventDefault();
-        var form = $(this).closest("form");
-        var projId = form.find(".select-tiers-projet").val();
-        if (projId > 0) {
-            form.find("select[name^='fac_projet']").val(projId).trigger("change");
-            form.submit();
-        } else {
-            alert("Veuillez d'abord sélectionner un projet pour ce tiers.");
-        }
-    });
-
-    // 6. Affecter toutes les lignes d'un Tiers a une Tache (Orphelins Bloc 2)
-    $(document).on("click", ".btn-assign-tiers-task", function(e) {
-        e.preventDefault();
-        var form = $(this).closest("form");
-        var taskId = form.find(".select-tiers-task").val();
-        if (taskId !== "") {
-            form.find("select[name^='line_task']").val(taskId);
-            form.submit();
-        } else {
-            alert("Veuillez d'abord sélectionner une tâche pour ce tiers.");
+    // 2. Mise en évidence visuelle des cellules avec badges PHP sur tabs/index.php
+    $('span.badge-status8').each(function() {
+        var $cell = $(this).closest('td');
+        if ($cell.length > 0 && $cell.closest('table.tagtable').length > 0) {
+            $cell.css('background-color', '#fff4f4');
         }
     });
 });

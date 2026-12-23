@@ -19,7 +19,8 @@ class modAnalyseChantier extends DolibarrModules
         $this->picto = 'bill';
 
         $this->module_parts = array(
-            'hooks' => array('projectcard')
+            'hooks' => array('projectcard', 'propalcard', 'invoicecard', 'invoicesuppliercard'),
+            'js' => array('/analysechantier/js/analysechantier.js.php')
         );
 
         $this->dirs = array("/analysechantier/temp");
