@@ -5,6 +5,10 @@ require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
 require_once DOL_DOCUMENT_ROOT.'/projet/class/project.class.php';
 require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
 require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+require_once DOL_DOCUMENT_ROOT.'/accountancy/class/accountingaccount.class.php';
+if (file_exists(DOL_DOCUMENT_ROOT.'/accountancy/class/bookkeeping.class.php')) {
+    require_once DOL_DOCUMENT_ROOT.'/accountancy/class/bookkeeping.class.php';
+}
 
 class AnalyseChantier
 {
@@ -15,6 +19,9 @@ class AnalyseChantier
         $this->db = $db;
     }
 
+    /**
+     * 1. Retourne le seuil de tolérance d'écart configuré dans setup.php
+     */
     public function getSeuilEcart()
     {
         return (getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART') !== '')
@@ -22,6 +29,9 @@ class AnalyseChantier
             : 0.01;
     }
 
+    /**
+     * 2. Parse une liste de préfixes de comptes séparés par des virgules
+     */
     public function getAccountPrefixes($const_name, $default = '')
     {
         $raw = (getDolGlobalString($const_name) !== '') ? getDolGlobalString($const_name) : $default;
@@ -30,11 +40,16 @@ class AnalyseChantier
         $prefixes = array();
         foreach (explode(',', $raw) as $p) {
             $p = trim($p);
-            if ($p !== '') $prefixes[] = $p;
+            if ($p !== '') {
+                $prefixes[] = $p;
+            }
         }
         return $prefixes;
     }
 
+    /**
+     * 3. Vérifie si un numéro de compte commence par l'un des préfixes donnés
+     */
     public function matchAccount($account_number, $prefixes)
     {
         if (empty($prefixes) || empty($account_number)) return false;
@@ -46,6 +61,9 @@ class AnalyseChantier
         return false;
     }
 
+    /**
+     * 4. Identifie le type spécial d'une ligne ('penalite', 'rg', 'cie', 'revision' ou null)
+     */
     public function getFacSpecialType($account_number)
     {
         static $map = null;
@@ -65,6 +83,9 @@ class AnalyseChantier
         return null;
     }
 
+    /**
+     * 5. Vérifie si un compte fournisseur correspond à de la cotraitance
+     */
     public function isCotraitanceAccount($account_number)
     {
         static $prefixes = null;
@@ -75,7 +96,71 @@ class AnalyseChantier
     }
 
     /**
-     * Calcul net d'une ligne de situation via l'API native FactureLigne::get_prev_progress()
+     * 6. Résout le numéro de compte comptable d'une ligne via AccountingAccount et Product
+     */
+    public function resolveLineAccountNumber($line, $side = 'sell')
+    {
+        static $acc_cache  = array();
+        static $prod_cache = array();
+
+        if (!empty($line->fk_code_ventilation) && (int) $line->fk_code_ventilation > 0) {
+            $aid = (int) $line->fk_code_ventilation;
+            if (!isset($acc_cache[$aid])) {
+                $accObj = new AccountingAccount($this->db);
+                $acc_cache[$aid] = ($accObj->fetch($aid) > 0) ? $accObj->account_number : '';
+            }
+            if (!empty($acc_cache[$aid])) {
+                return $acc_cache[$aid];
+            }
+        }
+
+        if (!empty($line->fk_product) && (int) $line->fk_product > 0) {
+            $pid = (int) $line->fk_product;
+            if (!isset($prod_cache[$pid])) {
+                $prod = new Product($this->db);
+                $prod_cache[$pid] = ($prod->fetch($pid) > 0) ? $prod : null;
+            }
+            if ($prod_cache[$pid]) {
+                $code = ($side === 'sell') ? $prod_cache[$pid]->accountancy_code_sell : $prod_cache[$pid]->accountancy_code_buy;
+                if (!empty($code)) {
+                    return $code;
+                }
+            }
+        }
+
+        return ($side === 'sell') ? '700000' : '600000';
+    }
+
+    /**
+     * 7. Liste les projets autorisés de l'entité via Project::getProjectsAuthorizedForUser()
+     */
+    public function getEntityProjects($project_id = 0)
+    {
+        global $user;
+        $list = array();
+        if ((int) $project_id > 0) {
+            $p = new Project($this->db);
+            if ($p->fetch((int) $project_id) > 0) {
+                $list[(int) $p->id] = $p;
+            }
+            return $list;
+        }
+
+        $p_static = new Project($this->db);
+        $ids = $p_static->getProjectsAuthorizedForUser($user, 0, 1);
+        if (is_array($ids)) {
+            foreach ($ids as $pid) {
+                $p = new Project($this->db);
+                if ($p->fetch((int) $pid) > 0) {
+                    $list[(int) $p->id] = $p;
+                }
+            }
+        }
+        return $list;
+    }
+
+    /**
+     * 8. Calcule le montant net HT d'une ligne de situation via FactureLigne::get_prev_progress()
      */
     public function getNetLineTotalHT($facdet_id, $fac_type, $raw_total_ht)
     {
@@ -104,7 +189,7 @@ class AnalyseChantier
     }
 
     /**
-     * Options de tâches d'un projet via Task::getTasksArray() natif Dolibarr
+     * 9. Retourne les options de tâches d'un projet via Task::getTasksArray()
      */
     public function getProjectTasksOptions($project_id, $empty_label = '-- À ventiler --')
     {
@@ -125,8 +210,7 @@ class AnalyseChantier
     }
 
     /**
-     * Enregistrement des extrafields via les objets natifs Dolibarr (PropaleLigne, FactureLigne, SupplierInvoiceLine)
-     * et leur méthode native insertExtraFields()
+     * 10. Enregistre les extrafields linktask via les objets natifs Dolibarr (insertExtraFields)
      */
     public function saveExtrafieldLinks($line_type, $links, $ignore_zero = false)
     {
@@ -164,9 +248,8 @@ class AnalyseChantier
         $this->db->commit();
         return $updated;
     }
-
     /**
-     * Lignes de devis d'un projet via Project::getElementList(), Propal::fetch() et Product::fetch()
+     * 11. Retourne les lignes de devis d'un projet via Project::getElementList() et Propal::fetch_lines()
      */
     public function getPropalLinesByProject($project_id)
     {
@@ -189,11 +272,13 @@ class AnalyseChantier
                 $propal->fetch_lines();
                 if (is_array($propal->lines)) {
                     foreach ($propal->lines as $pl) {
-                        if (!in_array((int) $pl->product_type, array(0, 1))) continue;
+                        if (!in_array((int) $pl->product_type, array(0, 1))) {
+                            continue;
+                        }
 
                         $prod_ref = '';
                         $prod_label = '';
-                        $acc_num = '700000';
+                        $acc_num = $this->resolveLineAccountNumber($pl, 'sell');
 
                         if ((int) $pl->fk_product > 0) {
                             $pid = (int) $pl->fk_product;
@@ -204,13 +289,12 @@ class AnalyseChantier
                             if ($prod_cache[$pid]) {
                                 $prod_ref   = $prod_cache[$pid]->ref;
                                 $prod_label = $prod_cache[$pid]->label;
-                                if (!empty($prod_cache[$pid]->accountancy_code_sell)) {
-                                    $acc_num = $prod_cache[$pid]->accountancy_code_sell;
-                                }
                             }
                         }
 
-                        if ($this->getFacSpecialType($acc_num) !== null) continue;
+                        if ($this->getFacSpecialType($acc_num) !== null) {
+                            continue;
+                        }
 
                         $pl->fetch_optionals();
                         $raw_linktask = isset($pl->array_options['options_linktask']) ? (int) $pl->array_options['options_linktask'] : 0;
@@ -247,101 +331,232 @@ class AnalyseChantier
     }
 
     /**
-     * Comptage des lignes de devis non ventilées par projet (pour les badges de tabs/index.php)
+     * 12. Comptage des lignes de devis non ventilées par projet
      */
     public function getUnassignedPropalCounts($project_id = 0)
     {
-        global $conf;
         $counts = array();
-        $sql = "SELECT p.fk_projet AS projet_id, pd.rowid AS pd_id, COALESCE(NULLIF(prod.accountancy_code_sell, ''), '700000') AS acc ";
-        $sql .= "FROM ".MAIN_DB_PREFIX."propal p ";
-$sql .= "INNER JOIN ".MAIN_DB_PREFIX."propaldet pd ON pd.fk_propal = p.rowid ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = pd.fk_product ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."propaldet_extrafields pde ON pde.fk_object = pd.rowid ";
-$sql .= "WHERE p.fk_projet > 0 AND p.entity = ".((int) $conf->entity)." ";
-$sql .= "AND pd.product_type IN (0, 1) AND (pde.linktask IS NULL OR pde.linktask = 0) ";
-if ((int) $project_id > 0) $sql .= "AND p.fk_projet = ".((int) $project_id)." ";
-$res = $this->db->query($sql);
-if ($res) {
-while ($obj = $this->db->fetch_object($res)) {
-if ($this->getFacSpecialType($obj->acc) !== null) continue;
-$pid = (int) $obj->projet_id;
-if (!isset($counts[$pid])) $counts[$pid] = 0;
-$counts[$pid]++;
-}
-}
-return $counts;
-}
-/**
-* Acomptes Clients et Fournisseurs (Facture::TYPE_DEPOSIT) pour tabs/index.php
-*/
-public function getDepositsByMonthAndProject($year, $project_id = 0)
-{
-global $conf;
-$res_data = array('clients' => array(), 'fournisseurs' => array());
-$year = (int) $year;
-$project_id = (int) $project_id;
-// Acomptes clients
-$sql_c = "SELECT DATE_FORMAT(f.datef, '%Y-%m') AS mois, COALESCE(f.fk_projet, dev.fk_projet, 0) AS projet_id, ";
-$sql_c .= "COALESCE(p.ref, 'SANS-PROJ') AS projet_ref, COALESCE(p.title, 'Sans projet rattaché') AS projet_titre, ROUND(SUM(f.total_ht), 2) AS tot_ht ";
-$sql_c .= "FROM ".MAIN_DB_PREFIX."facture f ";
-$sql_c .= "LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM ".MAIN_DB_PREFIX."x_devfac GROUP BY fac) df ON df.fac = f.rowid ";
-$sql_c .= "LEFT JOIN ".MAIN_DB_PREFIX."propal dev ON dev.rowid = df.dev ";
-$sql_c .= "LEFT JOIN ".MAIN_DB_PREFIX."projet p ON p.rowid = COALESCE(f.fk_projet, dev.fk_projet) ";
-$sql_c .= "WHERE f.fk_statut > ".Facture::STATUS_DRAFT." AND f.type = ".Facture::TYPE_DEPOSIT." ";
-$sql_c .= "AND YEAR(f.datef) = ".$year." AND f.entity = ".((int) $conf->entity)." ";
-if ($project_id > 0) $sql_c .= "AND COALESCE(f.fk_projet, dev.fk_projet, 0) = ".$project_id." ";
-$sql_c .= "GROUP BY projet_id, mois";
-$rc = $this->db->query($sql_c);
-if ($rc) {
-while ($obj = $this->db->fetch_object($rc)) {
-$res_data['clients'][] = $obj;
-}
-}
-// Acomptes fournisseurs
-$sql_f = "SELECT DATE_FORMAT(ff.datef, '%Y-%m') AS mois, COALESCE(ff.fk_projet, cde.fk_projet, 0) AS projet_id, ";
-$sql_f .= "COALESCE(p.ref, 'SANS-PROJ') AS projet_ref, COALESCE(p.title, 'Sans projet rattaché') AS projet_titre, ROUND(SUM(ff.total_ht), 2) AS tot_ht ";
-$sql_f .= "FROM ".MAIN_DB_PREFIX."facture_fourn ff ";
-$sql_f .= "LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM ".MAIN_DB_PREFIX."x_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid ";
-$sql_f .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
-$sql_f .= "LEFT JOIN ".MAIN_DB_PREFIX."projet p ON p.rowid = COALESCE(ff.fk_projet, cde.fk_projet) ";
-$sql_f .= "WHERE ff.fk_statut > ".FactureFournisseur::STATUS_DRAFT." AND ff.type = ".FactureFournisseur::TYPE_DEPOSIT." ";
-$sql_f .= "AND YEAR(ff.datef) = ".$year." AND ff.entity = ".((int) $conf->entity)." ";
-if ($project_id > 0) $sql_f .= "AND COALESCE(ff.fk_projet, cde.fk_projet, 0) = ".$project_id." ";
-$sql_f .= "GROUP BY projet_id, mois";
-$rf = $this->db->query($sql_f);
-if ($rf) {
-while ($obj = $this->db->fetch_object($rf)) {
-$res_data['fournisseurs'][] = $obj;
-}
-}
-return $res_data;
-}
-/**
-* Temps passés sur les tâches d'un projet/année pour tabs/index.php
-*/
-public function getTimeSpentByMonthAndTask($year, $project_id = 0)
-{
-global $conf;
-$rows = array();
-$sql = "SELECT DATE_FORMAT(tt.task_date, '%Y-%m') AS mois, p.rowid AS projet_id, p.ref AS projet_ref, p.title AS projet_titre, ";
-$sql .= "t.rowid AS task_id, t.ref AS task_ref, t.label AS task_label, SUM(tt.task_duration) AS total_sec ";
-$sql .= "FROM ".MAIN_DB_PREFIX."projet_task_time tt ";
-$sql .= "INNER JOIN ".MAIN_DB_PREFIX."projet_task t ON t.rowid = tt.fk_task ";
-$sql .= "INNER JOIN ".MAIN_DB_PREFIX."projet p ON p.rowid = t.fk_projet ";
-$sql .= "WHERE YEAR(tt.task_date) = ".((int) $year)." AND p.entity = ".((int) $conf->entity)." ";
-if ((int) $project_id > 0) $sql .= "AND p.rowid = ".((int) $project_id)." ";
-$sql .= "GROUP BY mois, projet_id, task_id";
-$res = $this->db->query($sql);
-if ($res) {
-while ($obj = $this->db->fetch_object($res)) {
-$rows[] = $obj;
-}
-}
-return $rows;
-}
+        $projects = $this->getEntityProjects($project_id);
+
+        foreach ($projects as $pid => $proj) {
+            $lines = $this->getPropalLinesByProject($pid);
+            foreach ($lines as $l) {
+                if ((int) $l->raw_linktask === 0) {
+                    if (!isset($counts[$pid])) $counts[$pid] = 0;
+                    $counts[$pid]++;
+                }
+            }
+        }
+        return $counts;
+    }
+
     /**
-     * Source de vérité unique consolidant Ventes, Comptes spéciaux, Cotraitance, Achats et Contrôle
+     * 13. Lignes orphelines FAC pour tabs/orphelins.php (hors comptes spéciaux)
+     */
+    public function getOrphanLines()
+    {
+        global $conf;
+        $orphans = array();
+        $sql = "SELECT * FROM ".MAIN_DB_PREFIX."x_facdet_task ";
+        $sql .= "WHERE statut_lien = 'ORPHELIN' AND entity = ".((int) $conf->entity)." ";
+        $sql .= "ORDER BY datef DESC, fac_ref DESC, rang ASC";
+
+        $res = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $acc = (string) $obj->account_number;
+                if ($this->getFacSpecialType($acc) !== null || strpos($acc, '7') !== 0) {
+                    continue;
+                }
+                $obj->net_ht = $this->getNetLineTotalHT($obj->facdet, $obj->fac_type, $obj->total_ht);
+                $orphans[] = $obj;
+            }
+        }
+        return $orphans;
+    }
+
+    /**
+     * 14. Lignes FAF d'un projet via SupplierInvoiceLine (hors cotraitance)
+     */
+    public function getFafLinesByProject($project_id)
+    {
+        global $conf;
+        $lines = array();
+        $sql = "SELECT v.* FROM ".MAIN_DB_PREFIX."x_fafdet_task v ";
+        $sql .= "WHERE v.projet = ".((int) $project_id)." AND v.entity = ".((int) $conf->entity)." ";
+        $sql .= "ORDER BY v.datef DESC, v.faf_ref DESC, v.rang ASC, v.fafdet ASC";
+
+        $res = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $acc = (string) $obj->account_number;
+                if ($this->isCotraitanceAccount($acc) || strpos($acc, '6') !== 0) {
+                    continue;
+                }
+                $lineObj = new SupplierInvoiceLine($this->db);
+                $raw_link = 0;
+                if ($lineObj->fetch((int) $obj->fafdet) > 0) {
+                    $lineObj->fetch_optionals();
+                    $raw_link = isset($lineObj->array_options['options_linktask']) ? (int) $lineObj->array_options['options_linktask'] : 0;
+                }
+                $obj->raw_linktask = $raw_link;
+                $lines[] = $obj;
+            }
+        }
+        return $lines;
+    }
+
+    /**
+     * 15. Détail cliquable des pièces/écritures pour le tooltip de tabs/controle.php
+     */
+
+    /**
+     * 15. Détail cliquable des pièces/écritures pour le tooltip de tabs/controle.php
+     */
+    public function getControleDetails($type, $projet_id, $mois)
+    {
+        $items = array();
+        $projet_id = (int) $projet_id;
+        if ($projet_id <= 0) return $items;
+
+        $proj = new Project($this->db);
+        if ($proj->fetch($projet_id) <= 0) return $items;
+
+        if ($type === 'tab_fac') {
+            $fac_ids = $proj->getElementList('facture', 'facture');
+            if (is_array($fac_ids)) {
+                foreach ($fac_ids as $fid) {
+                    $fac = new Facture($this->db);
+                    if ($fac->fetch((int) $fid) > 0 && $fac->statut > Facture::STATUS_DRAFT && (int) $fac->type !== Facture::TYPE_DEPOSIT && dol_print_date($fac->date, '%Y-%m') === $mois) {
+                        $fac->fetch_lines();
+                        foreach ($fac->lines as $l) {
+                            if (!in_array((int) $l->product_type, array(0, 1))) continue;
+                            $acc = $this->resolveLineAccountNumber($l, 'sell');
+                            if ($this->getFacSpecialType($acc) === null && strpos($acc, '7') === 0) {
+                                $items[] = array('label' => $fac->ref, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fac->id);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            $faf_ids = $proj->getElementList('invoice_supplier', 'facture_fourn');
+            if (is_array($faf_ids)) {
+                foreach ($faf_ids as $ffid) {
+                    $faf = new FactureFournisseur($this->db);
+                    if ($faf->fetch((int) $ffid) > 0 && $faf->statut > FactureFournisseur::STATUS_DRAFT && (int) $faf->type !== FactureFournisseur::TYPE_DEPOSIT && dol_print_date($faf->date, '%Y-%m') === $mois) {
+                        $faf->fetch_lines();
+                        foreach ($faf->lines as $l) {
+                            if ((int) $l->product_type === 9) continue;
+                            $acc = $this->resolveLineAccountNumber($l, 'buy');
+                            if ($this->isCotraitanceAccount($acc)) {
+                                $items[] = array('label' => $faf->ref.' (Cotraitance)', 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$faf->id);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } elseif ($type === 'tab_faf') {
+            $faf_ids = $proj->getElementList('invoice_supplier', 'facture_fourn');
+            if (is_array($faf_ids)) {
+                foreach ($faf_ids as $ffid) {
+                    $faf = new FactureFournisseur($this->db);
+                    if ($faf->fetch((int) $ffid) > 0 && $faf->statut > FactureFournisseur::STATUS_DRAFT && (int) $faf->type !== FactureFournisseur::TYPE_DEPOSIT && dol_print_date($faf->date, '%Y-%m') === $mois) {
+                        $faf->fetch_lines();
+                        foreach ($faf->lines as $l) {
+                            if ((int) $l->product_type === 9) continue;
+                            $acc = $this->resolveLineAccountNumber($l, 'buy');
+                            if (!$this->isCotraitanceAccount($acc) && strpos($acc, '6') === 0) {
+                                $items[] = array('label' => $faf->ref, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$faf->id);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } elseif (($type === 'cpt_fac' || $type === 'cpt_faf') && class_exists('BookKeeping')) {
+            $seen_pieces = array();
+
+            if ($type === 'cpt_fac') {
+                $fac_ids = $proj->getElementList('facture', 'facture');
+                if (is_array($fac_ids)) {
+                    foreach ($fac_ids as $fid) {
+                        $fac = new Facture($this->db);
+                        if ($fac->fetch((int) $fid) > 0 && dol_print_date($fac->date, '%Y-%m') === $mois) {
+                            $bk = new BookKeeping($this->db);
+                            $bk->fetchAll('ASC', 'piece_num', 0, 0, array('t.doc_type' => 'customer_invoice', 't.fk_doc' => (int) $fac->id));
+                            foreach ($bk->lines as $bkl) {
+                                if ($this->getFacSpecialType($bkl->numero_compte) === null && strpos($bkl->numero_compte, '7') === 0 && !isset($seen_pieces[$bkl->piece_num])) {
+                                    $seen_pieces[$bkl->piece_num] = true;
+                                    $items[] = array('label' => 'Écriture #'.$bkl->piece_num.' ('.$bkl->doc_ref.')', 'url' => DOL_URL_ROOT.'/accountancy/bookkeeping/card.php?piece_num='.$bkl->piece_num);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            $faf_ids = $proj->getElementList('invoice_supplier', 'facture_fourn');
+            if (is_array($faf_ids)) {
+                foreach ($faf_ids as $ffid) {
+                    $faf = new FactureFournisseur($this->db);
+                    if ($faf->fetch((int) $ffid) > 0 && dol_print_date($faf->date, '%Y-%m') === $mois) {
+                        $bk = new BookKeeping($this->db);
+                        $bk->fetchAll('ASC', 'piece_num', 0, 0, array('t.doc_type' => 'supplier_invoice', 't.fk_doc' => (int) $faf->id));
+                        foreach ($bk->lines as $bkl) {
+                            $match = ($type === 'cpt_fac')
+                                ? $this->isCotraitanceAccount($bkl->numero_compte)
+                                : (!$this->isCotraitanceAccount($bkl->numero_compte) && strpos($bkl->numero_compte, '6') === 0);
+                            if ($match && !isset($seen_pieces[$bkl->piece_num])) {
+                                $seen_pieces[$bkl->piece_num] = true;
+                                $items[] = array('label' => 'Écriture #'.$bkl->piece_num.' ('.$bkl->doc_ref.')', 'url' => DOL_URL_ROOT.'/accountancy/bookkeeping/card.php?piece_num='.$bkl->piece_num);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * 16. Enregistre les montants "Reste à faire" (llx_facture_fourn_tobedone) par tâche et produit/CIE
+     */
+    public function saveProjectToBeDone($project_id, $raf_data)
+    {
+        global $conf;
+        if (!is_array($raf_data)) return 0;
+
+        $project_id = (int) $project_id;
+        $entity = (int) $conf->entity;
+        $saved = 0;
+
+        $this->db->begin();
+        foreach ($raf_data as $task_id => $products) {
+            $task_id = (int) $task_id;
+            if (!is_array($products)) continue;
+
+            foreach ($products as $prod_key => $raw_val) {
+                $prod_key_esc = $this->db->escape(trim((string) $prod_key));
+                $amount = (float) price2num($raw_val);
+
+                $sql = "INSERT INTO ".MAIN_DB_PREFIX."facture_fourn_tobedone (entity, fk_projet, fk_task, prod_key, amount_ht) ";
+                $sql .= "VALUES (".$entity.", ".$project_id.", ".$task_id.", '".$prod_key_esc."', ".$amount.") ";
+                $sql .= "ON DUPLICATE KEY UPDATE amount_ht = ".$amount;
+
+                if ($this->db->query($sql)) {
+                    $saved++;
+                }
+            }
+        }
+        $this->db->commit();
+        return $saved;
+    }
+    /**
+     * 17. Source de vérité unique consolidant Ventes, Comptes spéciaux, Cotraitance, Achats et Contrôle
      */
     public function getConsolidatedData($year, $project_id = 0)
     {
@@ -542,204 +757,521 @@ return $rows;
         foreach ($projets as $pid => &$p) {
             ksort($p['months']);
             foreach ($p['months'] as $ym => &$m) {
-$m['disp_fac'] = round($m['disp_fac'], 2);
-$m['orph_fac'] = round($m['orph_fac'], 2);
-$m['tab_fac']  = round($m['tab_fac'], 2);
-$m['cpt_fac']  = round($m['cpt_fac'], 2);
-$m['disp_faf'] = round($m['disp_faf'], 2);
-$m['orph_faf'] = round($m['orph_faf'], 2);
-$m['tab_faf']  = round($m['tab_faf'], 2);
-$m['cpt_faf']  = round($m['cpt_faf'], 2);
-$has_cpt_fac_mois = ($has_compta && abs($m['cpt_fac']) >= $seuil);
-$has_cpt_faf_mois = ($has_compta && abs($m['cpt_faf']) >= $seuil);
-if ($has_cpt_fac_mois) $p['tot_disp_fac_cpt_only'] += $m['disp_fac'];
-if ($has_cpt_faf_mois) $p['tot_disp_faf_cpt_only'] += $m['disp_faf'];
-$m['ecart_fac_tab'] = round(($m['disp_fac'] + $m['orph_fac']) - $m['tab_fac'], 2);
-$m['ecart_fac_cpt'] = $has_cpt_fac_mois ? round($m['disp_fac'] - $m['cpt_fac'], 2) : 0;
-$m['ecart_faf_tab'] = round(($m['disp_faf'] + $m['orph_faf']) - $m['tab_faf'], 2);
-$m['ecart_faf_cpt'] = $has_cpt_faf_mois ? round($m['disp_faf'] - $m['cpt_faf'], 2) : 0;
-$m['has_alert_fac'] = (abs($m['ecart_fac_tab']) >= $seuil || abs($m['orph_fac']) >= $seuil || ($has_cpt_fac_mois && abs($m['ecart_fac_cpt']) >= $seuil));
-$m['has_alert_faf'] = (abs($m['ecart_faf_tab']) >= $seuil || abs($m['orph_faf']) >= $seuil || ($has_cpt_faf_mois && abs($m['ecart_faf_cpt']) >= $seuil));
-}
-unset($m);
-}
-unset($p);
-uasort($projets, function($a, $b) {
-return strcmp($a['ref'], $b['ref']);
-});
-return array('projets' => $projets, 'has_compta' => $has_compta);
-}
-/**
-* Lignes orphelines FAC pour tabs/orphelins.php (hors comptes spéciaux)
-*/
-public function getOrphanLines()
-{
-global $conf;
-$orphans = array();
-$sql = "SELECT * FROM ".MAIN_DB_PREFIX."x_facdet_task ";
-$sql .= "WHERE statut_lien = 'ORPHELIN' AND entity = ".((int) $conf->entity)." ";
-$sql .= "ORDER BY datef DESC, fac_ref DESC, rang ASC";
-$res = $this->db->query($sql);
-if ($res) {
-while ($obj = $this->db->fetch_object($res)) {
-$acc = (string) $obj->account_number;
-if ($this->getFacSpecialType($acc) !== null || strpos($acc, '7') !== 0) {
-continue;
-}
-$obj->net_ht = $this->getNetLineTotalHT($obj->facdet, $obj->fac_type, $obj->total_ht);
-$orphans[] = $obj;
-}
-}
-return $orphans;
-}
-/**
-* Lignes FAF d'un projet via SupplierInvoiceLine natif Dolibarr (hors cotraitance)
-**/
-public function getFafLinesByProject($project_id)
-{
-global $conf;
-$lines = array();
-$sql = "SELECT v. FROM ".MAIN_DB_PREFIX."x_fafdet_task v ";
-$sql .= "WHERE v.projet = ".((int) $project_id)." AND v.entity = ".((int) $conf->entity)." ";
-$sql .= "ORDER BY v.datef DESC, v.faf_ref DESC, v.rang ASC, v.fafdet ASC";
-$res = $this->db->query($sql);
-if ($res) {
-while ($obj = $this->db->fetch_object($res)) {
-$acc = (string) $obj->account_number;
-if ($this->isCotraitanceAccount($acc) || strpos($acc, '6') !== 0) {
-continue;
-}
-$lineObj = new SupplierInvoiceLine($this->db);
-$raw_link = 0;
-if ($lineObj->fetch((int) $obj->fafdet) > 0) {
-$lineObj->fetch_optionals();
-$raw_link = isset($lineObj->array_options['options_linktask']) ? (int) $lineObj->array_options['options_linktask'] : 0;
-}
-$obj->raw_linktask = $raw_link;
-$lines[] = $obj;
-}
-}
-return $lines;
-}
-/**
-* Détail cliquable des pièces/écritures pour le tooltip de tabs/controle.php
-*/
-public function getControleDetails($type, $projet_id, $mois)
-{
-global $conf;
-$items = array();
-$entity = (int) $conf->entity;
-$projet_id = (int) $projet_id;
-$mois_esc = $this->db->escape($mois);
-if ($type === 'tab_fac') {
-$sql = "SELECT DISTINCT f.rowid, f.ref, COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod.accountancy_code_sell, ''), '700000') AS acc ";
-$sql .= "FROM ".MAIN_DB_PREFIX."facture f ";
-$sql .= "INNER JOIN ".MAIN_DB_PREFIX."facturedet fd ON fd.fk_facture = f.rowid ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."accounting_account aa ON aa.rowid = fd.fk_code_ventilation ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = fd.fk_product ";
-$sql .= "LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM ".MAIN_DB_PREFIX."x_devfac GROUP BY fac) df ON df.fac = f.rowid ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."propal dev ON dev.rowid = df.dev ";
-$sql .= "WHERE f.fk_statut > ".Facture::STATUS_DRAFT." AND f.type != ".Facture::TYPE_DEPOSIT." AND fd.product_type IN (0, 1) ";
-$sql .= "AND DATE_FORMAT(f.datef, '%Y-%m') = '".$mois_esc."' AND COALESCE(f.fk_projet, dev.fk_projet, 0) = ".$projet_id." AND f.entity = ".$entity." ";
-$sql .= "ORDER BY f.ref ASC";
-$seen = array();
-$res = $this->db->query($sql);
-if ($res) {
-while ($obj = $this->db->fetch_object($res)) {
-if ($this->getFacSpecialType($obj->acc) === null && strpos($obj->acc, '7') === 0 && !isset($seen[$obj->rowid])) {
-$seen[$obj->rowid] = true;
-$items[] = array('label' => $obj->ref, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$obj->rowid);
-}
-}
-}
-$sql_cot = "SELECT DISTINCT ff.rowid, ff.ref, COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod.accountancy_code_buy, ''), '600000') AS acc ";
-$sql_cot .= "FROM ".MAIN_DB_PREFIX."facture_fourn ff ";
-$sql_cot .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det ffd ON ffd.fk_facture_fourn = ff.rowid ";
-$sql_cot .= "LEFT JOIN ".MAIN_DB_PREFIX."accounting_account aa ON aa.rowid = ffd.fk_code_ventilation ";
-$sql_cot .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = ffd.fk_product ";
-$sql_cot .= "LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM ".MAIN_DB_PREFIX."x_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid ";
-$sql_cot .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
-$sql_cot .= "WHERE ff.fk_statut > ".FactureFournisseur::STATUS_DRAFT." AND ff.type != ".FactureFournisseur::TYPE_DEPOSIT." AND ffd.product_type != 9 ";
-$sql_cot .= "AND DATE_FORMAT(ff.datef, '%Y-%m') = '".$mois_esc."' AND COALESCE(ff.fk_projet, cde.fk_projet, 0) = ".$projet_id." AND ff.entity = ".$entity." ";
-$sql_cot .= "ORDER BY ff.ref ASC";
-$seen_c = array();
-$res_c = $this->db->query($sql_cot);
-if ($res_c) {
-while ($obj = $this->db->fetch_object($res_c)) {
-if ($this->isCotraitanceAccount($obj->acc) && !isset($seen_c[$obj->rowid])) {
-$seen_c[$obj->rowid] = true;
-$items[] = array('label' => $obj->ref.' (Cotraitance)', 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$obj->rowid);
-}
-}
-}
-} elseif ($type === 'cpt_fac') {
-$sql = "SELECT DISTINCT bk.piece_num, bk.doc_ref, bk.numero_compte, 'FAC' AS src ";
-$sql .= "FROM ".MAIN_DB_PREFIX."accounting_bookkeeping bk ";
-$sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture f ON f.rowid = bk.fk_doc ";
-$sql .= "LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM ".MAIN_DB_PREFIX."x_devfac GROUP BY fac) df ON df.fac = f.rowid ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."propal dev ON dev.rowid = df.dev ";
-$sql .= "WHERE bk.doc_type = 'customer_invoice' AND DATE_FORMAT(f.datef, '%Y-%m') = '".$mois_esc."' AND COALESCE(f.fk_projet, dev.fk_projet, 0) = ".$projet_id." AND bk.entity = ".$entity." ";
-$sql .= "UNION ";
-$sql .= "SELECT DISTINCT bk.piece_num, bk.doc_ref, bk.numero_compte, 'FAF' AS src ";
-$sql .= "FROM ".MAIN_DB_PREFIX."accounting_bookkeeping bk ";
-$sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn ff ON ff.rowid = bk.fk_doc ";
-$sql .= "LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM ".MAIN_DB_PREFIX."x_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
-$sql .= "WHERE bk.doc_type = 'supplier_invoice' AND DATE_FORMAT(ff.datef, '%Y-%m') = '".$mois_esc."' AND COALESCE(ff.fk_projet, cde.fk_projet, 0) = ".$projet_id." AND bk.entity = ".$entity." ";
-$sql .= "ORDER BY piece_num ASC";
-$seen = array();
-$res = $this->db->query($sql);
-if ($res) {
-while ($obj = $this->db->fetch_object($res)) {
-$ok = ($obj->src === 'FAC')
-? ($this->getFacSpecialType($obj->numero_compte) === null && strpos($obj->numero_compte, '7') === 0)
-: $this->isCotraitanceAccount($obj->numero_compte);
-if ($ok && !isset($seen[$obj->piece_num])) {
-$seen[$obj->piece_num] = true;
-$items[] = array('label' => 'Écriture #'.$obj->piece_num.' ('.$obj->doc_ref.')', 'url' => DOL_URL_ROOT.'/accountancy/bookkeeping/card.php?piece_num='.$obj->piece_num);
-}
-}
-}
-} elseif ($type === 'tab_faf') {
-$sql = "SELECT DISTINCT ff.rowid, ff.ref, COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod.accountancy_code_buy, ''), '600000') AS acc ";
-$sql .= "FROM ".MAIN_DB_PREFIX."facture_fourn ff ";
-$sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det ffd ON ffd.fk_facture_fourn = ff.rowid ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."accounting_account aa ON aa.rowid = ffd.fk_code_ventilation ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = ffd.fk_product ";
-$sql .= "LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM ".MAIN_DB_PREFIX."x_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
-$sql .= "WHERE ff.fk_statut > ".FactureFournisseur::STATUS_DRAFT." AND ff.type != ".FactureFournisseur::TYPE_DEPOSIT." AND ffd.product_type != 9 ";
-$sql .= "AND DATE_FORMAT(ff.datef, '%Y-%m') = '".$mois_esc."' AND COALESCE(ff.fk_projet, cde.fk_projet, 0) = ".$projet_id." AND ff.entity = ".$entity." ";
-$sql .= "ORDER BY ff.ref ASC";
-$seen = array();
-$res = $this->db->query($sql);
-if ($res) {
-while ($obj = $this->db->fetch_object($res)) {
-if (!$this->isCotraitanceAccount($obj->acc) && strpos($obj->acc, '6') === 0 && !isset($seen[$obj->rowid])) {
-$seen[$obj->rowid] = true;
-$items[] = array('label' => $obj->ref, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$obj->rowid);
-}
-}
-}
-} elseif ($type === 'cpt_faf') {
-$sql = "SELECT DISTINCT bk.piece_num, bk.doc_ref, bk.numero_compte ";
-$sql .= "FROM ".MAIN_DB_PREFIX."accounting_bookkeeping bk ";
-$sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn ff ON ff.rowid = bk.fk_doc ";
-$sql .= "LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM ".MAIN_DB_PREFIX."x_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid ";
-$sql .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
-$sql .= "WHERE bk.doc_type = 'supplier_invoice' AND DATE_FORMAT(ff.datef, '%Y-%m') = '".$mois_esc."' AND COALESCE(ff.fk_projet, cde.fk_projet, 0) = ".$projet_id." AND bk.entity = ".$entity." ";
-$sql .= "ORDER BY bk.piece_num ASC";
-$seen = array();
-$res = $this->db->query($sql);
-if ($res) {
-while ($obj = $this->db->fetch_object($res)) {
-if (!$this->isCotraitanceAccount($obj->numero_compte) && strpos($obj->numero_compte, '6') === 0 && !isset($seen[$obj->piece_num])) {
-$seen[$obj->piece_num] = true;
-$items[] = array('label' => 'Écriture #'.$obj->piece_num.' ('.$obj->doc_ref.')', 'url' => DOL_URL_ROOT.'/accountancy/bookkeeping/card.php?piece_num='.$obj->piece_num);
-}
-}
-}
-}
-return $items;
-}
+                $m['disp_fac'] = round($m['disp_fac'], 2);
+                $m['orph_fac'] = round($m['orph_fac'], 2);
+                $m['tab_fac']  = round($m['tab_fac'], 2);
+                $m['cpt_fac']  = round($m['cpt_fac'], 2);
+
+                $m['disp_faf'] = round($m['disp_faf'], 2);
+                $m['orph_faf'] = round($m['orph_faf'], 2);
+                $m['tab_faf']  = round($m['tab_faf'], 2);
+                $m['cpt_faf']  = round($m['cpt_faf'], 2);
+
+                $has_cpt_fac_mois = ($has_compta && abs($m['cpt_fac']) >= $seuil);
+                $has_cpt_faf_mois = ($has_compta && abs($m['cpt_faf']) >= $seuil);
+
+                if ($has_cpt_fac_mois) $p['tot_disp_fac_cpt_only'] += $m['disp_fac'];
+                if ($has_cpt_faf_mois) $p['tot_disp_faf_cpt_only'] += $m['disp_faf'];
+
+                $m['ecart_fac_tab'] = round(($m['disp_fac'] + $m['orph_fac']) - $m['tab_fac'], 2);
+                $m['ecart_fac_cpt'] = $has_cpt_fac_mois ? round($m['disp_fac'] - $m['cpt_fac'], 2) : 0;
+                $m['ecart_faf_tab'] = round(($m['disp_faf'] + $m['orph_faf']) - $m['tab_faf'], 2);
+                $m['ecart_faf_cpt'] = $has_cpt_faf_mois ? round($m['disp_faf'] - $m['cpt_faf'], 2) : 0;
+
+                $m['has_alert_fac'] = (abs($m['ecart_fac_tab']) >= $seuil || abs($m['orph_fac']) >= $seuil || ($has_cpt_fac_mois && abs($m['ecart_fac_cpt']) >= $seuil));
+                $m['has_alert_faf'] = (abs($m['ecart_faf_tab']) >= $seuil || abs($m['orph_faf']) >= $seuil || ($has_cpt_faf_mois && abs($m['ecart_faf_cpt']) >= $seuil));
+            }
+            unset($m);
+        }
+        unset($p);
+
+        uasort($projets, function($a, $b) {
+            return strcmp($a['ref'], $b['ref']);
+        });
+
+        return array('projets' => $projets, 'has_compta' => $has_compta);
+    }
+
+    /**
+     * 18. Rapport glissant chronologique (mois n-X .. mois n) pour tabs/index.php
+     */
+    public function getRollingMonthsReport($end_ym, $nb_prev_months = 6, $project_id = 0)
+    {
+        global $conf;
+
+        $nb_prev_months = max(0, min(24, (int) $nb_prev_months));
+        $project_id = (int) $project_id;
+
+        if (!preg_match('/^\d{4}-\d{2}$/', $end_ym)) {
+            $end_ym = dol_print_date(dol_now(), '%Y-%m');
+        }
+
+        $months = array();
+        list($y_end, $m_end) = explode('-', $end_ym);
+        $base_ts = dol_mktime(12, 0, 0, (int) $m_end, 1, (int) $y_end);
+
+        for ($i = $nb_prev_months; $i >= 0; $i--) {
+            $ts = strtotime('-'.$i.' months', $base_ts);
+            $months[] = date('Y-m', $ts);
+        }
+
+        $start_ym = $months[0];
+        $months_set = array_flip($months);
+
+        $years_needed = array_unique(array_map(function($ym) { return (int) substr($ym, 0, 4); }, $months));
+        $alerts_map = array();
+        $has_compta = false;
+        foreach ($years_needed as $yr) {
+            $cons = $this->getConsolidatedData($yr, $project_id);
+            if ($cons['has_compta']) $has_compta = true;
+            foreach ($cons['projets'] as $pid_c => $p_c) {
+                foreach ($p_c['months'] as $ym_c => $m_c) {
+                    if (isset($months_set[$ym_c])) {
+                        $alerts_map[$pid_c][$ym_c] = $m_c;
+                    }
+                }
+            }
+        }
+
+        $initBlock = function() use ($months) {
+            $zero_months = array_fill_keys($months, 0.0);
+            return array(
+                'fac'          => $zero_months,
+                'penalite'     => $zero_months,
+                'revision'     => $zero_months,
+                'rg'           => $zero_months,
+                'cie'          => $zero_months,
+                'faf_products' => array(),
+                'alerts'       => array()
+            );
+        };
+
+        $synthese = $initBlock();
+        $projets  = array();
+        $all_faf_products = array();
+
+        $ensureProjet = function($pid, $ref, $titre) use (&$projets, $initBlock) {
+            if (!isset($projets[$pid])) {
+                $projets[$pid] = array(
+                    'id'    => $pid,
+                    'ref'   => $ref ?: 'SANS-PROJ',
+                    'titre' => $titre ?: 'Sans projet rattaché',
+                    'data'  => $initBlock()
+                );
+            }
+        };
+
+        $addFafProduct = function(&$block, $prod_key, $prod_label, $ym, $amount) use ($months, &$all_faf_products) {
+            if (!isset($all_faf_products[$prod_key])) {
+                $all_faf_products[$prod_key] = $prod_label;
+            }
+            if (!isset($block['faf_products'][$prod_key])) {
+                $block['faf_products'][$prod_key] = array(
+                    'label'  => $prod_label,
+                    'months' => array_fill_keys($months, 0.0)
+                );
+            }
+            $block['faf_products'][$prod_key]['months'][$ym] += $amount;
+        };
+
+        $sql_fac = "SELECT v.* FROM ".MAIN_DB_PREFIX."x_facdet_task v ";
+        $sql_fac .= "WHERE v.mois >= '".$this->db->escape($start_ym)."' AND v.mois <= '".$this->db->escape($end_ym)."' ";
+        $sql_fac .= "AND v.entity = ".((int) $conf->entity)." ";
+        if ($project_id > 0) $sql_fac .= "AND v.projet = ".$project_id." ";
+
+        $res_fac = $this->db->query($sql_fac);
+        if ($res_fac) {
+            while ($obj = $this->db->fetch_object($res_fac)) {
+                $ym = $obj->mois;
+                if (!isset($months_set[$ym])) continue;
+
+                $pid = (int) $obj->projet;
+                $net = $this->getNetLineTotalHT($obj->facdet, $obj->fac_type, $obj->total_ht);
+                $acc = (string) $obj->account_number;
+
+                $ensureProjet($pid, $obj->projet_ref, $obj->projet_titre);
+
+                $special = $this->getFacSpecialType($acc);
+                if ($special !== null) {
+                    $synthese[$special][$ym] += $net;
+                    $projets[$pid]['data'][$special][$ym] += $net;
+                    continue;
+                }
+
+                if (strpos($acc, '7') !== 0) continue;
+
+                if ($obj->statut_lien !== 'ORPHELIN') {
+                    $synthese['fac'][$ym] += $net;
+                    $projets[$pid]['data']['fac'][$ym] += $net;
+                }
+            }
+        }
+
+        $sql_faf = "SELECT v.* FROM ".MAIN_DB_PREFIX."x_fafdet_task v ";
+        $sql_faf .= "WHERE v.mois >= '".$this->db->escape($start_ym)."' AND v.mois <= '".$this->db->escape($end_ym)."' ";
+        $sql_faf .= "AND v.entity = ".((int) $conf->entity)." ";
+        if ($project_id > 0) $sql_faf .= "AND v.projet = ".$project_id." ";
+
+        $res_faf = $this->db->query($sql_faf);
+        if ($res_faf) {
+            while ($obj = $this->db->fetch_object($res_faf)) {
+                $ym = $obj->mois;
+                if (!isset($months_set[$ym])) continue;
+
+                $pid = (int) $obj->projet;
+                $net = (float) $obj->total_ht;
+                $acc = (string) $obj->account_number;
+
+                $ensureProjet($pid, $obj->projet_ref, $obj->projet_titre);
+
+                if ($this->isCotraitanceAccount($acc)) {
+                    if ($obj->statut_lien !== 'ORPHELIN') {
+                        $synthese['fac'][$ym] -= $net;
+                        $projets[$pid]['data']['fac'][$ym] -= $net;
+                    }
+                    continue;
+                }
+
+                if ($this->getFacSpecialType($acc) === 'cie') {
+                    $synthese['cie'][$ym] += $net;
+                    $projets[$pid]['data']['cie'][$ym] += $net;
+                    continue;
+                }
+
+                if (strpos($acc, '6') !== 0 || $obj->statut_lien === 'ORPHELIN') {
+                    continue;
+                }
+
+                if ((int) $obj->prod_id > 0) {
+                    $prod_key   = 'P_'.$obj->prod_id;
+                    $prod_label = trim($obj->prod_ref.' - '.$obj->prod_label);
+                } else {
+                    $prod_key   = 'Z_LIBRE';
+                    $prod_label = 'Achats sans produit associé';
+                }
+
+                $addFafProduct($synthese, $prod_key, $prod_label, $ym, $net);
+                $addFafProduct($projets[$pid]['data'], $prod_key, $prod_label, $ym, $net);
+            }
+        }
+
+        foreach ($projets as $pid => &$p) {
+            if (isset($alerts_map[$pid])) {
+                $p['data']['alerts'] = $alerts_map[$pid];
+                foreach ($alerts_map[$pid] as $ym_a => $m_a) {
+                    if (!isset($synthese['alerts'][$ym_a])) {
+                        $synthese['alerts'][$ym_a] = array('has_alert_fac' => false, 'has_alert_faf' => false);
+                    }
+                    if (!empty($m_a['has_alert_fac'])) $synthese['alerts'][$ym_a]['has_alert_fac'] = true;
+                    if (!empty($m_a['has_alert_faf'])) $synthese['alerts'][$ym_a]['has_alert_faf'] = true;
+                }
+            }
+        }
+        unset($p);
+
+        asort($all_faf_products);
+
+        uasort($projets, function($a, $b) use ($end_ym) {
+            $ca_a = isset($a['data']['fac'][$end_ym]) ? $a['data']['fac'][$end_ym] : 0;
+            $ca_b = isset($b['data']['fac'][$end_ym]) ? $b['data']['fac'][$end_ym] : 0;
+            if (abs($ca_b - $ca_a) > 0.001) {
+                return ($ca_b <=> $ca_a);
+            }
+            return strcmp($a['ref'], $b['ref']);
+        });
+
+        return array(
+            'months'       => $months,
+            'synthese'     => $synthese,
+            'projets'      => $projets,
+            'faf_products' => $all_faf_products,
+            'has_compta'   => $has_compta
+        );
+    }
+
+     * 19. Données complètes (Complet + Par tâche + Heures + Devis + Reste à faire) pour tabs/projet_recap.php
+     */
+    public function getProjectRecapWithToBeDone($project_id, $end_ym, $nb_prev_months = 6)
+    {
+        global $conf;
+
+        $project_id = (int) $project_id;
+        $entity = (int) $conf->entity;
+        $nb_prev_months = max(0, min(24, (int) $nb_prev_months));
+
+        if (!preg_match('/^\d{4}-\d{2}$/', $end_ym)) {
+            $end_ym = dol_print_date(dol_now(), '%Y-%m');
+        }
+
+        // Liste ordonnée : [mois n, mois n-1, ..., mois n-X]
+        $months = array();
+        list($y_end, $m_end) = explode('-', $end_ym);
+        $base_ts = dol_mktime(12, 0, 0, (int) $m_end, 1, (int) $y_end);
+        for ($i = 0; $i <= $nb_prev_months; $i++) {
+            $months[] = date('Y-m', strtotime('-'.$i.' months', $base_ts));
+        }
+        $oldest_displayed_ym = end($months);
+        $months_set = array_flip($months);
+
+        // 1. Chargement des tâches du projet via Task::getTasksArray()
+        $tasks_list = array();
+        $task_static = new Task($this->db);
+        $raw_tasks = $task_static->getTasksArray(null, null, $project_id);
+        if (is_array($raw_tasks)) {
+            foreach ($raw_tasks as $t) {
+                $tasks_list[(int) $t->id] = $t->ref.' - '.$t->label;
+            }
+        }
+        $tasks_list[-1] = 'Hors tâche (Affecté au projet uniquement)';
+
+        // 2. Chargement des "Reste à faire" enregistrés dans llx_facture_fourn_tobedone
+        $raf_saved = array();
+        $sql_raf = "SELECT fk_task, prod_key, amount_ht FROM ".MAIN_DB_PREFIX."facture_fourn_tobedone ";
+        $sql_raf .= "WHERE entity = ".$entity." AND fk_projet = ".$project_id;
+        $res_raf = $this->db->query($sql_raf);
+        if ($res_raf) {
+            while ($obj = $this->db->fetch_object($res_raf)) {
+                $raf_saved[(int) $obj->fk_task][$obj->prod_key] = (float) $obj->amount_ht;
+            }
+        }
+
+        $initTimeBuckets = function() use ($months) {
+            return array(
+                'cumul_total' => 0.0,
+                'months'      => array_fill_keys($months, 0.0),
+                'avant_debut' => 0.0
+            );
+        };
+
+        $initRow = function($label) use ($months) {
+            return array(
+                'label'       => $label,
+                'raf'         => 0.0,
+                'acompte'     => 0.0,
+                'brouillon'   => 0.0,
+                'cumul_total' => 0.0,
+                'months'      => array_fill_keys($months, 0.0),
+                'avant_debut' => 0.0
+            );
+        };
+
+        $heures_complet = $initTimeBuckets();
+        $heures_by_task = array();
+        foreach ($tasks_list as $tid => $tlabel) {
+            $heures_by_task[$tid] = $initTimeBuckets();
+        }
+
+        // 3. Chargement des heures passées via Task::fetchTimeSpent()
+        foreach ($tasks_list as $tid => $tlabel) {
+            if ($tid <= 0) continue;
+            $tObj = new Task($this->db);
+            if ($tObj->fetch($tid) > 0) {
+                $times = $tObj->fetchTimeSpent();
+                if (is_array($times)) {
+                    foreach ($times as $ts) {
+                        $t_date = is_object($ts) ? $ts->task_date : $ts['task_date'];
+                        $t_dur  = is_object($ts) ? $ts->task_duration : $ts['task_duration'];
+                        $h = ((float) $t_dur) / 3600.0;
+                        $ym_t = dol_print_date($t_date, '%Y-%m');
+
+                        $heures_complet['cumul_total'] += $h;
+                        $heures_by_task[$tid]['cumul_total'] += $h;
+
+                        if (isset($months_set[$ym_t])) {
+                            $heures_complet['months'][$ym_t] += $h;
+                            $heures_by_task[$tid]['months'][$ym_t] += $h;
+                        } elseif ($ym_t < $oldest_displayed_ym) {
+                            $heures_complet['avant_debut'] += $h;
+                            $heures_by_task[$tid]['avant_debut'] += $h;
+                        }
+                    }
+                }
+            }
+        }
+
+        $catalog = array();
+        $complet = array();
+        $by_task = array();
+        foreach ($tasks_list as $tid => $tlabel) {
+            $by_task[$tid] = array();
+        }
+
+        $ensureRow = function($tid, $pkey, $plabel) use (&$catalog, &$complet, &$by_task, $initRow, $raf_saved) {
+            if (!isset($catalog[$pkey])) $catalog[$pkey] = $plabel;
+            if (!isset($complet[$pkey])) $complet[$pkey] = $initRow($plabel);
+            if (!isset($by_task[$tid])) $by_task[$tid] = array();
+            if (!isset($by_task[$tid][$pkey])) {
+                $by_task[$tid][$pkey] = $initRow($plabel);
+                if (isset($raf_saved[$tid][$pkey])) {
+                    $by_task[$tid][$pkey]['raf'] = $raf_saved[$tid][$pkey];
+                }
+            }
+        };
+
+        $addVal = function($tid, $pkey, $plabel, $ym, $amount, $bucket = 'valide') use ($ensureRow, &$complet, &$by_task, $months_set, $oldest_displayed_ym) {
+            $ensureRow($tid, $pkey, $plabel);
+            if ($bucket === 'acompte') {
+                $complet[$pkey]['acompte'] += $amount;
+                $by_task[$tid][$pkey]['acompte'] += $amount;
+            } elseif ($bucket === 'brouillon') {
+                $complet[$pkey]['brouillon'] += $amount;
+                $by_task[$tid][$pkey]['brouillon'] += $amount;
+            } else {
+                $complet[$pkey]['cumul_total'] += $amount;
+                $by_task[$tid][$pkey]['cumul_total'] += $amount;
+                if (isset($months_set[$ym])) {
+                    $complet[$pkey]['months'][$ym] += $amount;
+                    $by_task[$tid][$pkey]['months'][$ym] += $amount;
+                } elseif ($ym < $oldest_displayed_ym) {
+                    $complet[$pkey]['avant_debut'] += $amount;
+                    $by_task[$tid][$pkey]['avant_debut'] += $amount;
+                }
+            }
+        };
+
+        // 4. Factures Fournisseurs du projet (Validées, Acomptes non utilisés, Brouillons)
+        $proj = new Project($this->db);
+        if ($proj->fetch($project_id) > 0) {
+            $faf_ids = $proj->getElementList('invoice_supplier', 'facture_fourn');
+            if (is_array($faf_ids)) {
+                $prod_cache = array();
+                foreach ($faf_ids as $ffid) {
+                    $faf = new FactureFournisseur($this->db);
+                    if ($faf->fetch((int) $ffid) <= 0 || (int) $faf->statut === FactureFournisseur::STATUS_ABANDONED) {
+                        continue;
+                    }
+                    $faf->fetch_lines();
+                    $ym = dol_print_date($faf->date, '%Y-%m');
+
+                    $is_draft   = ((int) $faf->statut === FactureFournisseur::STATUS_DRAFT);
+                    $is_deposit = ((int) $faf->type === FactureFournisseur::TYPE_DEPOSIT);
+
+                    $ratio_unused = 1.0;
+                    if ($is_deposit && !$is_draft && (float) $faf->total_ttc > 0) {
+                        require_once DOL_DOCUMENT_ROOT.'/core/class/discount.class.php';
+                        $disc = new DiscountAbsolute($this->db);
+                        $avail_ttc = $disc->getAvailableDiscounts($faf->thirdparty, '', 'fk_invoice_supplier_source = '.((int) $faf->id));
+                        $ratio_unused = max(0.0, min(1.0, ((float) $avail_ttc) / ((float) $faf->total_ttc)));
+                    }
+
+                    foreach ($faf->lines as $l) {
+                        if ((int) $l->product_type === 9) continue;
+                        $acc = $this->resolveLineAccountNumber($l, 'buy');
+                        if ($this->isCotraitanceAccount($acc)) continue;
+
+                        $l->fetch_optionals();
+                        $tid = isset($l->array_options['options_linktask']) ? (int) $l->array_options['options_linktask'] : 0;
+                        if ($tid === 0) $tid = (count($tasks_list) === 2) ? array_key_first($tasks_list) : -1;
+
+                        $bucket = 'valide';
+                        $amount_line = (float) $l->total_ht;
+                        if ($is_draft) {
+                            $bucket = 'brouillon';
+                        } elseif ($is_deposit) {
+                            $bucket = 'acompte';
+                            $amount_line = round($amount_line * $ratio_unused, 2);
+                        }
+
+                        if ($this->getFacSpecialType($acc) === 'cie') {
+                            $addVal($tid, 'Z_CIE', 'CIE', $ym, $amount_line, $bucket);
+                        } elseif (strpos($acc, '6') === 0) {
+                            if ((int) $l->fk_product > 0) {
+                                $pid_p = (int) $l->fk_product;
+                                if (!isset($prod_cache[$pid_p])) {
+                                    $pr = new Product($this->db);
+                                    $prod_cache[$pid_p] = ($pr->fetch($pid_p) > 0) ? trim($pr->ref.' - '.$pr->label) : 'Produit #'.$pid_p;
+                                }
+                                $pkey = 'P_'.$pid_p;
+                                $plabel = $prod_cache[$pid_p];
+                            } else {
+                                $pkey = 'P_LIBRE';
+                                $plabel = 'Achats sans produit associé';
+                            }
+                            $addVal($tid, $pkey, $plabel, $ym, $amount_line, $bucket);
+                        }
+                    }
+                }
+            }
+
+            // 5. CIE validés provenant des Factures Clients du projet
+            $fac_ids = $proj->getElementList('facture', 'facture');
+            if (is_array($fac_ids)) {
+                foreach ($fac_ids as $fid) {
+                    $fac = new Facture($this->db);
+                    if ($fac->fetch((int) $fid) <= 0 || (int) $fac->statut <= Facture::STATUS_DRAFT || (int) $fac->type === Facture::TYPE_DEPOSIT) {
+                        continue;
+                    }
+                    $fac->fetch_lines();
+                    $ym = dol_print_date($fac->date, '%Y-%m');
+
+                    foreach ($fac->lines as $l) {
+                        if (!in_array((int) $l->product_type, array(0, 1))) continue;
+                        $acc = $this->resolveLineAccountNumber($l, 'sell');
+                        if ($this->getFacSpecialType($acc) === 'cie') {
+                            $l->fetch_optionals();
+                            $tid = isset($l->array_options['options_linktask']) ? (int) $l->array_options['options_linktask'] : 0;
+                            if ($tid === 0) $tid = (count($tasks_list) === 2) ? array_key_first($tasks_list) : -1;
+                            $net = $this->getNetLineTotalHT($l->id, $fac->type, $l->total_ht);
+                            $addVal($tid, 'Z_CIE', 'CIE', $ym, $net, 'valide');
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Garantie d'affichage de toutes les rubriques sur chaque tâche & somme des RAF dans Complet
+        foreach ($tasks_list as $tid => $tlabel) {
+            foreach ($catalog as $pkey => $plabel) {
+                $ensureRow($tid, $pkey, $plabel);
+            }
+            if (isset($raf_saved[$tid])) {
+                foreach ($raf_saved[$tid] as $pkey => $val_r) {
+                    $plabel = ($pkey === 'Z_CIE') ? 'CIE' : (isset($catalog[$pkey]) ? $catalog[$pkey] : $pkey);
+                    $ensureRow($tid, $pkey, $plabel);
+                }
+            }
+        }
+
+        foreach ($complet as $pkey => &$crow) {
+            $sum_raf = 0.0;
+            foreach ($by_task as $tid => $trows) {
+                if (isset($trows[$pkey])) {
+                    $sum_raf += $trows[$pkey]['raf'];
+                }
+            }
+            $crow['raf'] = $sum_raf;
+        }
+        unset($crow);
+
+        ksort($catalog);
+
+        // 7. Chargement des lignes de devis du projet (non affectées vs par tâche)
+        $all_propal_lines = $this->getPropalLinesByProject($project_id);
+        $devis_unassigned = array();
+        $devis_by_task    = array();
+        foreach ($tasks_list as $tid => $tlabel) {
+            $devis_by_task[$tid] = array();
+        }
+        foreach ($all_propal_lines as $pl) {
+            $lt = (int) $pl->raw_linktask;
+            if ($lt === 0) {
+                $devis_unassigned[] = $pl;
+            } else {
+                if (!isset($devis_by_task[$lt])) $devis_by_task[$lt] = array();
+                $devis_by_task[$lt][] = $pl;
+            }
+        }
+
+        return array(
+            'months'           => $months,
+            'catalog'          => $catalog,
+            'complet'          => $complet,
+            'heures_complet'   => $heures_complet,
+            'tasks_list'       => $tasks_list,
+            'by_task'          => $by_task,
+            'heures_by_task'   => $heures_by_task,
+            'devis_unassigned' => $devis_unassigned,
+            'devis_by_task'    => $devis_by_task
+        );
+    }
 }

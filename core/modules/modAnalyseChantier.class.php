@@ -34,6 +34,7 @@ class modAnalyseChantier extends DolibarrModules
             'project:+analysechantier:Analyse Chantier:analysechantier@analysechantier:$user->rights->facture->lire:/analysechantier/tabs/index.php?id=__ID__',
             'project:+devistaches:Devis & Tâches:analysechantier@analysechantier:$user->rights->propal->creer:/analysechantier/tabs/devis_taches.php?id=__ID__',
             'project:+faftaches:Achats & Tâches:analysechantier@analysechantier:$user->rights->fournisseur->facture->creer:/analysechantier/tabs/faf_taches.php?id=__ID__'
+            'project:+projet_recap:Récap Achats & RAF:analysechantier@analysechantier:$user->rights->fournisseur->facture->lire:/analysechantier/tabs/projet_recap.php?id=__ID__'
         );
 
         // 2. MENUS DANS LA SECTION FACTURATION

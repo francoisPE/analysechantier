@@ -164,14 +164,14 @@ if (empty($projets)) {
             } else {
                 $ok_tca = (abs(round($p['tot_disp_faf_cpt_only'] - $p['tot_cpt_faf'], 2)) < $seuil);
                 print '<td class="right" style="color:'.($ok_tca ? 'green' : 'red').';"><strong>'.price($p['tot_cpt_faf']).' €</strong></td>';
-}
-}
-print '';
-print '';
-}
-if ($nb_displayed === 0 && !$show_all) {
-print 'Aucun projet en erreur ou avec des lignes orphelines sur l\'année '.$year.' (cochez « Afficher aussi les projets sans erreur » pour tout voir).';
-}
+            }
+        }
+        print '';
+        print '';
+    }
+    if ($nb_displayed === 0 && !$show_all) {
+        print 'Aucun projet en erreur ou avec des lignes orphelines sur l année '.$year.' (cochez « Afficher aussi les projets sans erreur » pour tout voir).';
+    }
 }
 print dol_get_fiche_end();
 llxFooter();
