@@ -129,4 +129,19 @@ jQuery(document).ready(function($) {
 
         showTooltipForCell($td, ajaxUrl, type, title + ' (' + mois + ')', projetId, mois, taskId);
     }).on('mouseleave', 'td[data-tt-type]', scheduleHide);
+    // 3. Dépliage / Repliage dans tabs/projet_recap.php (mois antérieurs et lignes de devis)
+    $(document).on('click', '#ac-toggle-months', function(e) {
+        e.preventDefault();
+        var expanded = $(this).attr('data-expanded') === '1';
+        $('.ac-col-prev-month').toggle(!expanded);
+        $(this).attr('data-expanded', expanded ? '0' : '1').text(expanded ? '+' : '-');
+    });
+
+    $(document).on('click', '.ac-toggle-devis', function(e) {
+        e.preventDefault();
+        var target = $(this).attr('data-target');
+        var expanded = $(this).attr('data-expanded') === '1';
+        $('.' + target).toggle(!expanded);
+        $(this).attr('data-expanded', expanded ? '0' : '1').text(expanded ? '+' : '-');
+    });
 });

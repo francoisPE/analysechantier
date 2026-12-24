@@ -72,7 +72,7 @@ $devis_by_task    = $recap['devis_by_task'];
 
 $tasks_options = $analyse->getProjectTasksOptions($id, '-- Non affecté --');
 
-$arrayofjs = array('/analysechantier/js/projet_recap.js', '/analysechantier/js/controle_tooltip.js');
+$arrayofjs = array('/analysechantier/js/controle_tooltip.js');
 llxHeader('', 'Récap Achats, Devis & RAF - '.$project->ref, '', '', 0, 0, $arrayofjs);
 
 $head = project_prepare_head($project);
