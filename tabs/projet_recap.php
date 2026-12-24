@@ -39,7 +39,6 @@ if ($id > 0 || !empty($ref)) {
 $form    = new Form($db);
 $analyse = new AnalyseChantier($db);
 
-// Enregistrement global (Reste à faire + Ventilation des lignes de devis)
 if ($action === 'save_all') {
     $msg_parts = array();
 
@@ -73,7 +72,7 @@ $devis_by_task    = $recap['devis_by_task'];
 
 $tasks_options = $analyse->getProjectTasksOptions($id, '-- Non affecté --');
 
-$arrayofjs = array('/analysechantier/js/projet_recap.js');
+$arrayofjs = array('/analysechantier/js/projet_recap.js', '/analysechantier/js/controle_tooltip.js');
 llxHeader('', 'Récap Achats, Devis & RAF - '.$project->ref, '', '', 0, 0, $arrayofjs);
 
 $head = project_prepare_head($project);
@@ -102,11 +101,11 @@ print '<input type="hidden" name="action" value="save_all">';
 print '<input type="hidden" name="end_ym" value="'.dol_escape_htmltag($end_ym).'">';
 print '<input type="hidden" name="nb_prev_months" value="'.$nb_prev_months.'">';
 
-// Nombre total de colonnes : Rubrique + Budget + Acomptes + Brouillons + Cumul tous mois + N mois + Début projet + RAF
-$colspan = 7 + count($months);
+$colspan  = 7 + count($months);
+$url_ajax = dol_buildpath('/analysechantier/ajax/controle_details.php', 1);
 
 print '<div class="div-table-responsive">';
-print '<table class="tagtable liste">';
+print '<table class="tagtable liste" data-ajax-url="'.$url_ajax.'">';
 
 // Ligne 1 : Bouton "+ pour déplier" au-dessus de mois n
 print '<tr class="liste_titre">';
@@ -122,7 +121,7 @@ for ($i = 1; $i < count($months); $i++) {
 print '<th colspan="2"></th>';
 print '</tr>';
 
-// Ligne 2 : En-têtes des colonnes exacts selon la maquette (Col A -> Col N)
+// Ligne 2 : En-têtes des colonnes
 print '<tr class="liste_titre">';
 print '<th>Rubrique / Détail</th>';
 print '<th class="right">Budget<br><span class="opacitymedium small">(à venir)</span></th>';
@@ -147,7 +146,6 @@ print '<tr class="liste_titre" style="background-color:#eef4fa;">';
 print '<td colspan="'.$colspan.'"><strong>COMPLET</strong></td>';
 print '</tr>';
 
-// Ligne Heures (Complet)
 print '<tr class="oddeven">';
 print '<td><strong>Somme des heures</strong></td>';
 print '<td class="right opacitymedium">-</td>';
@@ -164,7 +162,6 @@ print '<td class="right">'.price($heures_complet['avant_debut']).' h</td>';
 print '<td class="right" style="background-color:#e9ecef; color:#555;">-</td>';
 print '</tr>';
 
-// Lignes Achats FAF par produit + CIE (Complet)
 if (empty($catalog)) {
     print '<tr class="oddeven"><td colspan="'.$colspan.'" class="opacitymedium">Aucun achat fournisseur ni CIE sur ce projet.</td></tr>';
 } else {
@@ -180,9 +177,20 @@ if (empty($catalog)) {
         print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($r['cumul_total']).' €</strong></td>';
         foreach ($months as $idx => $ym) {
             $mval = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
-            $cls = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
-            $stl = ($idx === 0) ? '' : ' style="display:none;"';
-            print '<td class="'.$cls.'"'.$stl.'>'.price($mval).' €</td>';
+            $cls  = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
+            $has_val = (abs((float) $mval) >= 0.001);
+            $stl_parts = array();
+            if ($idx > 0) $stl_parts[] = 'display:none';
+            if ($has_val) $stl_parts[] = 'cursor:help';
+            $stl = !empty($stl_parts) ? ' style="'.implode('; ', $stl_parts).';"' : '';
+
+            $tt_attrs = '';
+            if ($has_val) {
+                $tt_type  = $is_cie ? 'cie' : 'disp_faf_prod_'.$pkey;
+                $tt_title = $is_cie ? 'CIE (FAC & FAF)' : 'FAF : '.$plabel;
+                $tt_attrs = ' data-tt-type="'.dol_escape_htmltag($tt_type).'" data-tt-title="'.dol_escape_htmltag($tt_title).'" data-tt-projet="'.((int) $id).'" data-tt-mois="'.dol_escape_htmltag($ym).'"';
+            }
+            print '<td class="'.$cls.'"'.$stl.$tt_attrs.'>'.price($mval).' €</td>';
         }
         print '<td class="right">'.price($r['avant_debut']).' €</td>';
         print '<td class="right" style="background-color:#e9ecef; color:#555;"><strong>'.price($r['raf']).' €</strong></td>';
@@ -261,7 +269,7 @@ foreach ($tasks_list as $tid => $tlabel) {
     print '</td>';
     print '</tr>';
 
-    // Lignes de devis dépliables de cette tâche avec sélecteur pour corriger au besoin
+    // Lignes de devis dépliables de cette tâche
     if ($nb_t_dev > 0) {
         print '<tr class="liste_titre '.$t_class.'" style="display:none; background-color:#f8f9fa;">';
         print '<th style="padding-left:20px;">Ligne de devis</th>';
@@ -309,7 +317,7 @@ foreach ($tasks_list as $tid => $tlabel) {
     print '<td class="right opacitymedium">-</td>';
     print '</tr>';
 
-    // Lignes Somme FAF dispatché par produit d'achat + CIE avec saisie du Reste à faire
+    // Lignes Somme FAF dispatché par produit d'achat + CIE avec tooltips filtrés par tâche + saisie RAF
     foreach ($catalog as $pkey => $plabel) {
         $r = isset($t_rows[$pkey]) ? $t_rows[$pkey] : array('raf' => 0, 'acompte' => 0, 'brouillon' => 0, 'cumul_total' => 0, 'months' => array(), 'avant_debut' => 0);
         $is_cie = ($pkey === 'Z_CIE');
@@ -321,10 +329,22 @@ foreach ($tasks_list as $tid => $tlabel) {
         print '<td class="right opacitymedium">'.price($r['brouillon']).' €</td>';
         print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($r['cumul_total']).' €</strong></td>';
         foreach ($months as $idx => $ym) {
-            $mval = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
-            $cls = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
-            $stl = ($idx === 0) ? '' : ' style="display:none;"';
-            print '<td class="'.$cls.'"'.$stl.'>'.price($mval).' €</td>';
+            $mval    = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
+            $cls     = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
+            $has_val = (abs((float) $mval) >= 0.001);
+
+            $stl_parts = array();
+            if ($idx > 0) $stl_parts[] = 'display:none';
+            if ($has_val) $stl_parts[] = 'cursor:help';
+            $stl = !empty($stl_parts) ? ' style="'.implode('; ', $stl_parts).';"' : '';
+
+            $tt_attrs = '';
+            if ($has_val) {
+                $tt_type  = $is_cie ? 'cie' : 'disp_faf_prod_'.$pkey;
+                $tt_title = $is_cie ? 'CIE (FAC & FAF)' : 'FAF : '.$plabel;
+                $tt_attrs = ' data-tt-type="'.dol_escape_htmltag($tt_type).'" data-tt-title="'.dol_escape_htmltag($tt_title).'" data-tt-projet="'.((int) $id).'" data-tt-mois="'.dol_escape_htmltag($ym).'" data-tt-task="'.((int) $tid).'"';
+            }
+            print '<td class="'.$cls.'"'.$stl.$tt_attrs.'>'.price($mval).' €</td>';
         }
         print '<td class="right">'.price($r['avant_debut']).' €</td>';
 

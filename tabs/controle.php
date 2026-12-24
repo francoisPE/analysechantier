@@ -61,7 +61,7 @@ if (empty($projets)) {
         $nb_displayed++;
 
         $proj_link = ($pid > 0)
-            ? '<a href="'.dol_buildpath('/analysechantier/tabs/index.php?id='.$pid.'&year='.$year, 1).'" style="color:inherit;"><strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']).'</a>'
+            ? '<a href="'.dol_buildpath('/analysechantier/tabs/projet_recap.php?id='.$pid, 1).'" style="color:inherit;"><strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']).'</a>'
             : '<strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']);
 
         print '<div class="div-table-responsive" style="margin-bottom: 12px;">';
@@ -163,7 +163,7 @@ if (empty($projets)) {
                 print '<td class="right opacitymedium"><strong>'.price($p['tot_cpt_faf']).' €</strong></td>';
             } else {
                 $ok_tca = (abs(round($p['tot_disp_faf_cpt_only'] - $p['tot_cpt_faf'], 2)) < $seuil);
-                print '<td class="right" style="color:'.($ok_tca ? 'green' : 'red').';"><strong>'.price($p['tot_cpt_faf']).' €</strong></td>';
+                print ''.price($p['tot_cpt_faf']).' €';
             }
         }
         print '';

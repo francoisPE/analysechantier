@@ -48,11 +48,11 @@ $val_thm   = (getDolGlobalString('MAIN_TASK_COUTHORAIREMOYEN') !== '') ? getDolG
 $val_hpj   = (getDolGlobalFloat('MAIN_TASK_HEURE_JOUR') > 0) ? getDolGlobalFloat('MAIN_TASK_HEURE_JOUR') : 7;
 $val_seuil = (getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_SEUIL_ECART') : 0.01;
 
-$val_penalite    = getDolGlobalString('ANALYSECHANTIER_COMPTES_PENALITE');
-$val_rg          = getDolGlobalString('ANALYSECHANTIER_COMPTES_RG') ?: '4117';
-$val_cie         = getDolGlobalString('ANALYSECHANTIER_COMPTES_CIE');
-$val_revision    = getDolGlobalString('ANALYSECHANTIER_COMPTES_REVISION');
-$val_cotraitance = getDolGlobalString('ANALYSECHANTIER_COMPTES_COTRAITANCE') ?: '7';
+$val_penalite    = (getDolGlobalString('ANALYSECHANTIER_COMPTES_PENALITE') !== '') ? getDolGlobalString('ANALYSECHANTIER_COMPTES_PENALITE') : '70473';
+$val_rg          = (getDolGlobalString('ANALYSECHANTIER_COMPTES_RG') !== '') ? getDolGlobalString('ANALYSECHANTIER_COMPTES_RG') : '4117';
+$val_cie         = (getDolGlobalString('ANALYSECHANTIER_COMPTES_CIE') !== '') ? getDolGlobalString('ANALYSECHANTIER_COMPTES_CIE') : '70471';
+$val_revision    = (getDolGlobalString('ANALYSECHANTIER_COMPTES_REVISION') !== '') ? getDolGlobalString('ANALYSECHANTIER_COMPTES_REVISION') : '70472';
+$val_cotraitance = (getDolGlobalString('ANALYSECHANTIER_COMPTES_COTRAITANCE') !== '') ? getDolGlobalString('ANALYSECHANTIER_COMPTES_COTRAITANCE') : '704001';
 
 print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
@@ -88,7 +88,7 @@ print '</table><br>';
 
 // SECTION 2 : COMPTES SPECIAUX
 print load_fiche_titre('2. Comptes comptables spéciaux (Colonnes dédiées & Cotraitance)', '', '');
-print '<div class="opacitymedium small" style="margin-bottom: 6px;">Saisissez les préfixes ou numéros de comptes complets séparés par des virgules (ex. : <code>4117</code> ou <code>7081,7082</code>).</div>';
+print '<div class="opacitymedium small" style="margin-bottom: 6px;">Saisissez les préfixes ou numéros de comptes complets séparés par des virgules (ex. : <code>4117</code> ou <code>70471,70472</code>).</div>';
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
 print '<td>Type de ligne</td>';
@@ -99,7 +99,7 @@ print '</tr>';
 print '<tr class="oddeven">';
 print '<td><strong>Pénalités (FAC)</strong></td>';
 print '<td><code>ANALYSECHANTIER_COMPTES_PENALITE</code></td>';
-print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_PENALITE" value="'.dol_escape_htmltag($val_penalite).'" placeholder="ex: 7081,6712" class="flat width200 right"></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_PENALITE" value="'.dol_escape_htmltag($val_penalite).'" placeholder="ex: 70473" class="flat width200 right"></td>';
 print '</tr>';
 
 print '<tr class="oddeven">';
@@ -109,21 +109,21 @@ print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_RG" va
 print '</tr>';
 
 print '<tr class="oddeven">';
-print '<td><strong>CIE (FAC)</strong></td>';
+print '<td><strong>CIE</strong></td>';
 print '<td><code>ANALYSECHANTIER_COMPTES_CIE</code></td>';
-print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_CIE" value="'.dol_escape_htmltag($val_cie).'" placeholder="ex: 7085" class="flat width200 right"></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_CIE" value="'.dol_escape_htmltag($val_cie).'" placeholder="ex: 70471" class="flat width200 right"></td>';
 print '</tr>';
 
 print '<tr class="oddeven">';
 print '<td><strong>Révision de prix (FAC)</strong></td>';
 print '<td><code>ANALYSECHANTIER_COMPTES_REVISION</code></td>';
-print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_REVISION" value="'.dol_escape_htmltag($val_revision).'" placeholder="ex: 7049" class="flat width200 right"></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_REVISION" value="'.dol_escape_htmltag($val_revision).'" placeholder="ex: 70472" class="flat width200 right"></td>';
 print '</tr>';
 
 print '<tr class="oddeven">';
 print '<td><strong>Cotraitance (FAF déduite du CA)</strong></td>';
 print '<td><code>ANALYSECHANTIER_COMPTES_COTRAITANCE</code></td>';
-print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_COTRAITANCE" value="'.dol_escape_htmltag($val_cotraitance).'" placeholder="ex: 7049,7" class="flat width200 right"></td>';
+print '<td class="right"><input type="text" name="ANALYSECHANTIER_COMPTES_COTRAITANCE" value="'.dol_escape_htmltag($val_cotraitance).'" placeholder="ex: 704001" class="flat width200 right"></td>';
 print '</tr>';
 print '</table>';
 
