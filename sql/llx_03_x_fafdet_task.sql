@@ -1,4 +1,4 @@
-CREATE OR REPLACE VIEW llx_x_fafdet_task AS
+CREATE OR REPLACE VIEW llx_an_fafdet_task AS
 WITH stats_taches_projet AS (
     SELECT
         fk_projet AS projet_id,
@@ -36,7 +36,7 @@ base_faf AS (
     LEFT JOIN llx_accounting_account aa ON aa.rowid = fafdet.fk_code_ventilation
     LEFT JOIN llx_product prod_line ON prod_line.rowid = fafdet.fk_product
     LEFT JOIN (
-        SELECT faf, MIN(cde) AS cde FROM llx_x_cdefaf GROUP BY faf
+        SELECT faf, MIN(cde) AS cde FROM llx_an_cdefaf GROUP BY faf
     ) cdefaf ON cdefaf.faf = faf.rowid
     LEFT JOIN llx_commande_fournisseur cde ON cde.rowid = cdefaf.cde
     WHERE faf.fk_statut > 0

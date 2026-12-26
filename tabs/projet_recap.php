@@ -6,6 +6,7 @@ if (!$res && file_exists("../../../main.inc.php")) $res = @include "../../../mai
 if (!$res) die("Include of main fails");
 
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
+require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/projet/class/project.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/project.lib.php';
 require_once dol_buildpath('/analysechantier/class/analysechantier.class.php', 0);
@@ -28,10 +29,8 @@ $nb_prev_months = GETPOSTISSET('nb_prev_months') ? max(0, min(24, GETPOST('nb_pr
 
 $project = new Project($db);
 if ($id > 0 || !empty($ref)) {
-    if ($project->fetch($id, $ref) <= 0) {
-        accessforbidden('Project not found');
-    }
-    $id = $project->id;
+    if ($project->fetch($id, $ref) <= 0) { accessforbidden('Project not found'); }
+    $id = (int) $project->id;
 } else {
     accessforbidden('Missing project ID');
 }
@@ -49,9 +48,7 @@ if ($action === 'save_all') {
 
     if ($user->rights->propal->creer && GETPOSTISSET('linktask')) {
         $saved_dev = $analyse->saveExtrafieldLinks('propaldet', GETPOST('linktask', 'array'), false);
-        if ($saved_dev > 0) {
-            $msg_parts[] = $saved_dev." ligne(s) de devis ventilée(s)";
-        }
+        if ($saved_dev > 0) { $msg_parts[] = $saved_dev." ligne(s) de devis ventilée(s)"; }
     }
 
     if (!empty($msg_parts)) {
@@ -69,6 +66,8 @@ $by_task          = $recap['by_task'];
 $heures_by_task   = $recap['heures_by_task'];
 $devis_unassigned = $recap['devis_unassigned'];
 $devis_by_task    = $recap['devis_by_task'];
+$status_info      = $recap['status_info'];
+$market_values    = $recap['market_values'];
 
 $tasks_options = $analyse->getProjectTasksOptions($id, '-- Non affecté --');
 
@@ -82,6 +81,20 @@ $linkback = '<a href="'.DOL_URL_ROOT.'/projet/list.php?restore_lastsearch_values
 dol_banner_tab($project, 'ref', $linkback, 1, 'ref', 'ref', '');
 
 print '<div class="fichecenter"><div class="underbanner clearboth"></div></div><br>';
+
+// Bandeau Valeur du marché + Badge avancement
+$badge_html  = ' <span class="badge '.dol_escape_htmltag($status_info['badge']).' marginleftonly">';
+$badge_html .= dol_escape_htmltag($status_info['label']).' ('.price($status_info['pct']).' %)';
+$badge_html .= '</span>';
+
+print '<div class="fichecenter" style="background:#f8f9fa; border:1px solid #d8d8d8; border-radius:4px; padding:8px 12px; margin-bottom:10px;">';
+print '<strong>Valeur du marché :</strong> ';
+print '<span class="marginleftonly">1. Devis signés : <strong>'.price($market_values['devis_ht']).' € HT</strong></span>';
+print '<span class="marginleftonly" style="border-left:1px solid #ccc; padding-left:10px;">2. OS (Commandes clients) : <strong>'.price($market_values['os_ht']).' € HT</strong></span>';
+print '<span class="marginleftonly" style="border-left:1px solid #ccc; padding-left:10px;">3. Cumul FAC nettes (hors pénalité, CIE, RG, révision) : <strong>'.price($market_values['fac_ht']).' € HT</strong></span>';
+print $badge_html;
+print '</div>';
+
 print load_fiche_titre('Récapitulatif Chantier : Heures, Achats, Devis & Reste à Faire', '', 'supplier_invoice');
 
 // Filtres période
@@ -93,7 +106,6 @@ print '<input type="number" name="nb_prev_months" value="'.$nb_prev_months.'" mi
 print '<input type="submit" class="button marginleftonly" value="Filtrer">';
 print '</div><br>';
 print '</form>';
-
 // Formulaire global
 print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?id='.$id.'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
@@ -115,9 +127,7 @@ if ($nb_prev_months > 0) {
     print '<a href="#" id="ac-toggle-months" data-expanded="0" class="badge badge-status4" title="Déplier / Replier les mois précédents (mois n-1 à mois n-'.$nb_prev_months.')" style="font-size:13px; text-decoration:none;">+</a>';
 }
 print '</th>';
-for ($i = 1; $i < count($months); $i++) {
-    print '<th class="ac-col-prev-month" style="display:none;"></th>';
-}
+for ($i = 1; $i < count($months); $i++) { print '<th class="ac-col-prev-month" style="display:none;"></th>'; }
 print '<th colspan="2"></th>';
 print '</tr>';
 
@@ -151,14 +161,14 @@ print '<td><strong>Somme des heures</strong></td>';
 print '<td class="right opacitymedium">-</td>';
 print '<td class="right opacitymedium">-</td>';
 print '<td class="right opacitymedium">-</td>';
-print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($heures_complet['cumul_total']).' h</strong></td>';
+print '<td class="right" style="background-color:#f9f9f9;"><strong>'.convertSecondToTime((int) round($heures_complet['cumul_total'] * 3600), 'allhourmin').'</strong></td>';
 foreach ($months as $idx => $ym) {
     $h_val = isset($heures_complet['months'][$ym]) ? $heures_complet['months'][$ym] : 0;
-    $cls = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
-    $stl = ($idx === 0) ? '' : ' style="display:none;"';
-    print '<td class="'.$cls.'"'.$stl.'>'.price($h_val).' h</td>';
+    $cls   = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
+    $stl   = ($idx === 0) ? '' : ' style="display:none;"';
+    print '<td class="'.$cls.'"'.$stl.'>'.convertSecondToTime((int) round($h_val * 3600), 'allhourmin').'</td>';
 }
-print '<td class="right">'.price($heures_complet['avant_debut']).' h</td>';
+print '<td class="right">'.convertSecondToTime((int) round($heures_complet['avant_debut'] * 3600), 'allhourmin').'</td>';
 print '<td class="right" style="background-color:#e9ecef; color:#555;">-</td>';
 print '</tr>';
 
@@ -166,7 +176,7 @@ if (empty($catalog)) {
     print '<tr class="oddeven"><td colspan="'.$colspan.'" class="opacitymedium">Aucun achat fournisseur ni CIE sur ce projet.</td></tr>';
 } else {
     foreach ($catalog as $pkey => $plabel) {
-        $r = isset($complet[$pkey]) ? $complet[$pkey] : array('raf' => 0, 'acompte' => 0, 'brouillon' => 0, 'cumul_total' => 0, 'months' => array(), 'avant_debut' => 0);
+        $r      = isset($complet[$pkey]) ? $complet[$pkey] : array('raf' => 0, 'acompte' => 0, 'brouillon' => 0, 'cumul_total' => 0, 'months' => array(), 'avant_debut' => 0);
         $is_cie = ($pkey === 'Z_CIE');
 
         print '<tr class="oddeven">';
@@ -176,12 +186,13 @@ if (empty($catalog)) {
         print '<td class="right opacitymedium">'.price($r['brouillon']).' €</td>';
         print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($r['cumul_total']).' €</strong></td>';
         foreach ($months as $idx => $ym) {
-            $mval = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
-            $cls  = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
+            $mval    = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
+            $cls     = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
             $has_val = (abs((float) $mval) >= 0.001);
+
             $stl_parts = array();
-            if ($idx > 0) $stl_parts[] = 'display:none';
-            if ($has_val) $stl_parts[] = 'cursor:help';
+            if ($idx > 0) { $stl_parts[] = 'display:none'; }
+            if ($has_val) { $stl_parts[] = 'cursor:help'; }
             $stl = !empty($stl_parts) ? ' style="'.implode('; ', $stl_parts).';"' : '';
 
             $tt_attrs = '';
@@ -222,9 +233,9 @@ if ($nb_unassigned > 0) {
     print '</tr>';
 
     foreach ($devis_unassigned as $dl) {
-        $dev_url = DOL_URL_ROOT.'/comm/propal/card.php?id='.$dl->propal_id;
+        $dev_url  = DOL_URL_ROOT.'/comm/propal/card.php?id='.$dl->propal_id;
         $dev_link = '<a href="'.$dev_url.'"><strong>'.dol_escape_htmltag($dl->propal_ref).'</strong></a>';
-        $desc = (!empty($dl->prod_ref) ? '<strong>'.dol_escape_htmltag($dl->prod_ref).'</strong> - ' : '').dol_htmlentitiesbr(dol_trunc($dl->description, 120));
+        $desc     = (!empty($dl->prod_ref) ? '<strong>'.dol_escape_htmltag($dl->prod_ref).'</strong> - ' : '').dol_htmlentitiesbr(dol_trunc($dl->description, 120));
 
         print '<tr class="oddeven ac-devis-unassigned" style="display:none; background-color:#fffdf7;">';
         print '<td style="padding-left:20px;">'.$dev_link.' : '.$desc.'</td>';
@@ -256,20 +267,16 @@ foreach ($tasks_list as $tid => $tlabel) {
     $t_hours  = isset($heures_by_task[$tid]) ? $heures_by_task[$tid] : array('cumul_total' => 0, 'months' => array(), 'avant_debut' => 0);
     $t_rows   = isset($by_task[$tid]) ? $by_task[$tid] : array();
 
-    // En-tête de la tâche avec "+ pour déplier les lignes de devis"
     print '<tr class="liste_titre" style="background-color:#f4f4f4;">';
     print '<td colspan="'.$colspan.'">';
     if ($nb_t_dev > 0) {
         print '<a href="#" class="ac-toggle-devis badge badge-status4 marginrightonlyshort" data-target="'.$t_class.'" data-expanded="0" title="Déplier les lignes de devis de cette tâche" style="font-size:13px; text-decoration:none;">+</a> ';
     }
     print '<strong>'.dol_escape_htmltag($tlabel).'</strong>';
-    if ($nb_t_dev > 0) {
-        print ' <span class="opacitymedium small">('.$nb_t_dev.' ligne(s) de devis)</span>';
-    }
+    if ($nb_t_dev > 0) { print ' <span class="opacitymedium small">('.$nb_t_dev.' ligne(s) de devis)</span>'; }
     print '</td>';
     print '</tr>';
 
-    // Lignes de devis dépliables de cette tâche
     if ($nb_t_dev > 0) {
         print '<tr class="liste_titre '.$t_class.'" style="display:none; background-color:#f8f9fa;">';
         print '<th style="padding-left:20px;">Ligne de devis</th>';
@@ -280,9 +287,9 @@ foreach ($tasks_list as $tid => $tlabel) {
         print '</tr>';
 
         foreach ($t_devis as $dl) {
-            $dev_url = DOL_URL_ROOT.'/comm/propal/card.php?id='.$dl->propal_id;
+            $dev_url  = DOL_URL_ROOT.'/comm/propal/card.php?id='.$dl->propal_id;
             $dev_link = '<a href="'.$dev_url.'"><strong>'.dol_escape_htmltag($dl->propal_ref).'</strong></a>';
-            $desc = (!empty($dl->prod_ref) ? '<strong>'.dol_escape_htmltag($dl->prod_ref).'</strong> - ' : '').dol_htmlentitiesbr(dol_trunc($dl->description, 120));
+            $desc     = (!empty($dl->prod_ref) ? '<strong>'.dol_escape_htmltag($dl->prod_ref).'</strong> - ' : '').dol_htmlentitiesbr(dol_trunc($dl->description, 120));
 
             print '<tr class="oddeven '.$t_class.'" style="display:none; background-color:#fcfcfc;">';
             print '<td style="padding-left:25px;">↳ '.$dev_link.' : '.$desc.'</td>';
@@ -299,27 +306,26 @@ foreach ($tasks_list as $tid => $tlabel) {
             print '</tr>';
         }
     }
-
-    // Ligne Somme des heures de la tâche
+    // Ligne Somme des heures de la tâche (convertSecondToTime natif)
     print '<tr class="oddeven">';
     print '<td style="padding-left:15px;">Somme des heures</td>';
     print '<td class="right opacitymedium">-</td>';
     print '<td class="right opacitymedium">-</td>';
     print '<td class="right opacitymedium">-</td>';
-    print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($t_hours['cumul_total']).' h</strong></td>';
+    print '<td class="right" style="background-color:#f9f9f9;"><strong>'.convertSecondToTime((int) round($t_hours['cumul_total'] * 3600), 'allhourmin').'</strong></td>';
     foreach ($months as $idx => $ym) {
         $h_val = isset($t_hours['months'][$ym]) ? $t_hours['months'][$ym] : 0;
-        $cls = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
-        $stl = ($idx === 0) ? '' : ' style="display:none;"';
-        print '<td class="'.$cls.'"'.$stl.'>'.price($h_val).' h</td>';
+        $cls   = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
+        $stl   = ($idx === 0) ? '' : ' style="display:none;"';
+        print '<td class="'.$cls.'"'.$stl.'>'.convertSecondToTime((int) round($h_val * 3600), 'allhourmin').'</td>';
     }
-    print '<td class="right">'.price($t_hours['avant_debut']).' h</td>';
+    print '<td class="right">'.convertSecondToTime((int) round($t_hours['avant_debut'] * 3600), 'allhourmin').'</td>';
     print '<td class="right opacitymedium">-</td>';
     print '</tr>';
 
     // Lignes Somme FAF dispatché par produit d'achat + CIE avec tooltips filtrés par tâche + saisie RAF
     foreach ($catalog as $pkey => $plabel) {
-        $r = isset($t_rows[$pkey]) ? $t_rows[$pkey] : array('raf' => 0, 'acompte' => 0, 'brouillon' => 0, 'cumul_total' => 0, 'months' => array(), 'avant_debut' => 0);
+        $r      = isset($t_rows[$pkey]) ? $t_rows[$pkey] : array('raf' => 0, 'acompte' => 0, 'brouillon' => 0, 'cumul_total' => 0, 'months' => array(), 'avant_debut' => 0);
         $is_cie = ($pkey === 'Z_CIE');
 
         print '<tr class="oddeven">';
@@ -334,8 +340,8 @@ foreach ($tasks_list as $tid => $tlabel) {
             $has_val = (abs((float) $mval) >= 0.001);
 
             $stl_parts = array();
-            if ($idx > 0) $stl_parts[] = 'display:none';
-            if ($has_val) $stl_parts[] = 'cursor:help';
+            if ($idx > 0) { $stl_parts[] = 'display:none'; }
+            if ($has_val) { $stl_parts[] = 'cursor:help'; }
             $stl = !empty($stl_parts) ? ' style="'.implode('; ', $stl_parts).';"' : '';
 
             $tt_attrs = '';
@@ -348,7 +354,6 @@ foreach ($tasks_list as $tid => $tlabel) {
         }
         print '<td class="right">'.price($r['avant_debut']).' €</td>';
 
-        // Champ Reste à faire à saisir
         if ($user->rights->fournisseur->facture->creer) {
             $val_str = ($r['raf'] != 0) ? price2num($r['raf']) : '';
             print '<td class="right"><input type="number" step="any" name="raf['.$tid.']['.dol_escape_htmltag($pkey).']" value="'.$val_str.'" placeholder="0,00" class="flat width100 right"> €</td>';
@@ -373,3 +378,4 @@ print '</form>';
 print dol_get_fiche_end();
 llxFooter();
 $db->close();
+

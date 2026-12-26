@@ -73,7 +73,6 @@ jQuery(document).ready(function($) {
         });
     }
 
-    // 1. Détection automatique sur toutes les colonnes chiffrées de tabs/controle.php
     $('table[data-projet-id]').each(function() {
         var $table   = $(this);
         var projetId = $table.attr('data-projet-id');
@@ -82,19 +81,20 @@ jQuery(document).ready(function($) {
 
         $table.find('tr.liste_titre').eq(1).find('th').each(function(idx) {
             var txt = $.trim($(this).text());
-            if (txt === 'FAC Dispatché')          colMap[idx] = { type: 'disp_fac', label: 'FAC Dispatché (Net)' };
-            else if (txt === 'FAC Orphelin')      colMap[idx] = { type: 'orph_fac', label: 'FAC Orphelins à ventiler' };
-            else if (txt === 'llx_facture')       colMap[idx] = { type: 'tab_fac',  label: 'Factures Clients (llx_facture)' };
-            else if (txt === 'Compta FAC')        colMap[idx] = { type: 'cpt_fac',  label: 'Écritures Compta FAC' };
-            else if (txt === 'Pénalités')         colMap[idx] = { type: 'penalite', label: 'Pénalités (FAC)' };
-            else if (txt === 'RG')                colMap[idx] = { type: 'rg',       label: 'Retenue de Garantie (RG)' };
-            else if (txt === 'CIE')               colMap[idx] = { type: 'cie',      label: 'CIE (FAC & FAF)' };
-            else if (txt === 'Révision')          colMap[idx] = { type: 'revision', label: 'Révision de prix' };
-            else if (txt === 'Prorata')           colMap[idx] = { type: 'prorata',  label: 'Prorata' };
-            else if (txt === 'FAF Dispatché')     colMap[idx] = { type: 'disp_faf', label: 'FAF Dispatché' };
-            else if (txt === 'FAF Orphelin')      colMap[idx] = { type: 'orph_faf', label: 'FAF Orphelins à ventiler' };
-            else if (txt === 'llx_facture_fourn') colMap[idx] = { type: 'tab_faf',  label: 'Factures Fournisseurs (llx_facture_fourn)' };
-            else if (txt === 'Compta FAF')        colMap[idx] = { type: 'cpt_faf',  label: 'Écritures Compta FAF' };
+            if (txt === 'Depuis Détails FAC/Tâches')  colMap[idx] = { type: 'disp_fac', label: 'Depuis Détails FAC/Tâches (Net)' };
+            else if (txt === 'FAC Orphelins')          colMap[idx] = { type: 'orph_fac', label: 'FAC Orphelins À Ventiler' };
+            else if (txt === 'Depuis FAC')             colMap[idx] = { type: 'tab_fac',  label: 'Depuis FAC' };
+            else if (txt === 'Compta FAC')             colMap[idx] = { type: 'cpt_fac',  label: 'Compta FAC' };
+            else if (txt === 'Pénalités')              colMap[idx] = { type: 'penalite', label: 'Pénalités (FAC)' };
+            else if (txt === 'RG')                     colMap[idx] = { type: 'rg',       label: 'Retenue De Garantie (RG)' };
+            else if (txt === 'CIE')                    colMap[idx] = { type: 'cie',      label: 'CIE (FAC & FAF)' };
+            else if (txt === 'Révision')               colMap[idx] = { type: 'revision', label: 'Révision De Prix' };
+            else if (txt === 'Prorata')                colMap[idx] = { type: 'prorata',  label: 'Prorata' };
+            else if (txt === 'Wec / FAE')              colMap[idx] = { type: 'wec_fae',  label: 'Wec / FAE (Reliquat ≥ 95%)' };
+            else if (txt === 'Détail Des FAF/Tâche')   colMap[idx] = { type: 'disp_faf', label: 'Détail Des FAF/Tâche' };
+            else if (txt === 'FAF Orphelins')          colMap[idx] = { type: 'orph_faf', label: 'FAF Orphelins À Ventiler' };
+            else if (txt === 'Depuis FAF')             colMap[idx] = { type: 'tab_faf',  label: 'Depuis FAF' };
+            else if (txt === 'Compta FAF')             colMap[idx] = { type: 'cpt_faf',  label: 'Compta FAF' };
         });
 
         $table.find('tr.oddeven').each(function() {
@@ -116,7 +116,6 @@ jQuery(document).ready(function($) {
         });
     });
 
-    // 2. Détection générique sur toute cellule avec data-tt-type (tabs/index.php et tabs/projet_recap.php)
     $(document).on('mouseenter', 'td[data-tt-type]', function() {
         var $td      = $(this);
         var ajaxUrl  = $td.closest('table').attr('data-ajax-url');
@@ -129,7 +128,7 @@ jQuery(document).ready(function($) {
 
         showTooltipForCell($td, ajaxUrl, type, title + ' (' + mois + ')', projetId, mois, taskId);
     }).on('mouseleave', 'td[data-tt-type]', scheduleHide);
-    // 3. Dépliage / Repliage dans tabs/projet_recap.php (mois antérieurs et lignes de devis)
+
     $(document).on('click', '#ac-toggle-months', function(e) {
         e.preventDefault();
         var expanded = $(this).attr('data-expanded') === '1';

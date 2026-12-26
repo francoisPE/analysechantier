@@ -1,4 +1,4 @@
-CREATE OR REPLACE VIEW llx_x_controle_mensuel AS
+CREATE OR REPLACE VIEW llx_an_controle_mensuel AS
 WITH natif_fac AS (
     SELECT
         f.entity,
@@ -15,7 +15,7 @@ WITH natif_fac AS (
     LEFT JOIN llx_facture src_fac_ac ON src_fac_ac.rowid = rem_ac.fk_facture_source AND src_fac_ac.type = 3
     LEFT JOIN llx_accounting_account aa ON aa.rowid = fd.fk_code_ventilation
     LEFT JOIN llx_product prod ON prod.rowid = fd.fk_product
-    LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM llx_x_devfac GROUP BY fac) df ON df.fac = f.rowid
+    LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM llx_an_devfac GROUP BY fac) df ON df.fac = f.rowid
     LEFT JOIN llx_propal dev ON dev.rowid = df.dev
     WHERE f.fk_statut > 0
       AND f.type != 3
@@ -34,7 +34,7 @@ natif_prorata AS (
         0 AS montant_ht,
         ROUND(SUM(COALESCE(f.prorata_discount, 0)), 2) AS prorata
     FROM llx_facture f
-    LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM llx_x_devfac GROUP BY fac) df ON df.fac = f.rowid
+    LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM llx_an_devfac GROUP BY fac) df ON df.fac = f.rowid
     LEFT JOIN llx_propal dev ON dev.rowid = df.dev
     WHERE f.fk_statut > 0
       AND f.type != 3
@@ -57,7 +57,7 @@ natif_faf AS (
     LEFT JOIN llx_facture_fourn src_faf_ac ON src_faf_ac.rowid = rem_ac.fk_invoice_supplier_source AND src_faf_ac.type = 3
     LEFT JOIN llx_accounting_account aa ON aa.rowid = ffd.fk_code_ventilation
     LEFT JOIN llx_product prod ON prod.rowid = ffd.fk_product
-    LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM llx_x_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid
+    LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM llx_an_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid
     LEFT JOIN llx_commande_fournisseur cde ON cde.rowid = cf.cde
     WHERE ff.fk_statut > 0
       AND ff.type != 3
@@ -79,7 +79,7 @@ compta_fac AS (
         SELECT DISTINCT bk.rowid, bk.entity, f.datef, COALESCE(f.fk_projet, dev.fk_projet, 0) AS projet_id, bk.numero_compte, bk.credit, bk.debit
         FROM llx_accounting_bookkeeping bk
         INNER JOIN llx_facture f ON f.rowid = bk.fk_doc
-        LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM llx_x_devfac GROUP BY fac) df ON df.fac = f.rowid
+        LEFT JOIN (SELECT fac, MIN(dev) AS dev FROM llx_an_devfac GROUP BY fac) df ON df.fac = f.rowid
         LEFT JOIN llx_propal dev ON dev.rowid = df.dev
         WHERE bk.doc_type = 'customer_invoice'
     ) sub
@@ -99,7 +99,7 @@ compta_faf AS (
         SELECT DISTINCT bk.rowid, bk.entity, ff.datef, COALESCE(ff.fk_projet, cde.fk_projet, 0) AS projet_id, bk.numero_compte, bk.debit, bk.credit
         FROM llx_accounting_bookkeeping bk
         INNER JOIN llx_facture_fourn ff ON ff.rowid = bk.fk_doc
-        LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM llx_x_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid
+        LEFT JOIN (SELECT faf, MIN(cde) AS cde FROM llx_an_cdefaf GROUP BY faf) cf ON cf.faf = ff.rowid
         LEFT JOIN llx_commande_fournisseur cde ON cde.rowid = cf.cde
         WHERE bk.doc_type = 'supplier_invoice'
     ) sub

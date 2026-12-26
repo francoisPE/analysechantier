@@ -1,10 +1,10 @@
-CREATE OR REPLACE VIEW llx_x_facdet_task AS
+CREATE OR REPLACE VIEW llx_an_facdet_task AS
 WITH RECURSIVE lien_dev_fac AS (
-    SELECT dev, fac FROM llx_x_devfac
+    SELECT dev, fac FROM llx_an_devfac
     UNION
     SELECT devos.dev, osfac.fac
-    FROM llx_x_devos devos
-    INNER JOIN llx_x_osfac osfac ON devos.os = osfac.os
+    FROM llx_an_devos devos
+    INNER JOIN llx_an_osfac osfac ON devos.os = osfac.os
 ),
 lignes_dev_taches AS (
     SELECT

@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS llx_facture_fourn_tobedone (
+CREATE TABLE IF NOT EXISTS llx_an_debours (
     rowid integer AUTO_INCREMENT PRIMARY KEY,
     entity integer DEFAULT 1 NOT NULL,
     fk_projet integer NOT NULL,
@@ -6,5 +6,5 @@ CREATE TABLE IF NOT EXISTS llx_facture_fourn_tobedone (
     prod_key varchar(64) NOT NULL,
     amount_ht double(24,8) DEFAULT 0 NOT NULL,
     tms timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uk_faf_tobedone (entity, fk_projet, fk_task, prod_key)
+    UNIQUE KEY uk_an_debours (entity, fk_projet, fk_task, prod_key)
 ) ENGINE=innodb;
