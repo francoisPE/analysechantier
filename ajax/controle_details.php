@@ -14,7 +14,7 @@ require_once dol_buildpath('/analysechantier/class/analysechantier.class.php', 0
 
 header('Content-Type: application/json; charset=UTF-8');
 
-if (!$user->rights->facture->lire || !$user->rights->fournisseur->facture->lire) {
+if (!$user->hasRight('analysechantier', 'menu', 'read') && !$user->hasRight('analysechantier', 'project', 'read')) {
     http_response_code(403);
     echo json_encode(array('error' => 'Forbidden', 'items' => array()));
     exit;

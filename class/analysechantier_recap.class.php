@@ -139,7 +139,6 @@ class AnalyseChantierRecap
             $this->addRollingFafProduct($projets[$pid]['data'], $all_faf_products, $months, $prod_key, $prod_label, $ym, $net);
         }
     }
-
     private function loadRollingWecFaeData(array &$synthese, array &$projets, array $months, int $project_id): void
     {
         $months_set = array_flip($months);
@@ -155,6 +154,7 @@ class AnalyseChantierRecap
             }
         }
     }
+
     private function attachRollingAlerts(array &$synthese, array &$projets, array $months, int $project_id): bool
     {
         $months_set   = array_flip($months);
@@ -369,23 +369,36 @@ class AnalyseChantierRecap
         $raf_saved = $this->loadSavedToBeDone($project_id);
         $heures    = $this->loadTasksTimeSpent($tasks_list, $months, $oldest_displayed_ym);
 
+        $debStatic      = new AnalyseChantierDebours($this->db);
+        $real_task_ids  = array_filter(array_keys($tasks_list), static fn(int $k): bool => $k > 0);
+        $nb_real_tasks  = count($real_task_ids);
+        $unique_task_id = ($nb_real_tasks === 1) ? reset($real_task_ids) : null;
+        $budget_extract = $debStatic->getProjectBudgetFromPropalDetDet($project_id, $nb_real_tasks, $unique_task_id);
+        $budget_by_task = $budget_extract['by_task'];
+        $budget_catalog = $budget_extract['catalog'];
+
         $initRow = static fn(string $label): array => array(
-            'label' => $label, 'raf' => 0.0, 'acompte' => 0.0, 'brouillon' => 0.0,
+            'label' => $label, 'budget' => 0.0, 'raf' => 0.0, 'acompte' => 0.0, 'brouillon' => 0.0,
             'cumul_total' => 0.0, 'months' => array_fill_keys($months, 0.0), 'avant_debut' => 0.0
         );
 
-        $catalog = array();
+        $catalog = array(0 => array());
         $complet = array();
         $by_task = array();
-        foreach ($tasks_list as $tid => $tlabel) { $by_task[$tid] = array(); }
+        foreach ($tasks_list as $tid => $tlabel) {
+            $catalog[$tid] = array();
+            $by_task[$tid] = array();
+        }
 
-        $ensureRow = static function (int $tid, string $pkey, string $plabel) use (&$catalog, &$complet, &$by_task, $initRow, $raf_saved): void {
-            if (!isset($catalog[$pkey])) { $catalog[$pkey] = $plabel; }
+        $ensureRow = static function (int $tid, string $pkey, string $plabel) use (&$catalog, &$complet, &$by_task, $initRow, $raf_saved, $budget_by_task): void {
+            $catalog[0][$pkey]    = $plabel;
+            $catalog[$tid][$pkey] = $plabel;
+
             if (!isset($complet[$pkey])) { $complet[$pkey] = $initRow($plabel); }
-            if (!isset($by_task[$tid])) { $by_task[$tid] = array(); }
             if (!isset($by_task[$tid][$pkey])) {
                 $by_task[$tid][$pkey] = $initRow($plabel);
                 if (isset($raf_saved[$tid][$pkey])) { $by_task[$tid][$pkey]['raf'] = $raf_saved[$tid][$pkey]; }
+                if (isset($budget_by_task[$tid][$pkey])) { $by_task[$tid][$pkey]['budget'] = $budget_by_task[$tid][$pkey]; }
             }
         };
 
@@ -413,26 +426,38 @@ class AnalyseChantierRecap
         $proj = new Project($this->db);
         if ($proj->fetch($project_id) > 0) { $this->loadProjectRecapInvoices($proj, $tasks_list, $addVal); }
 
-        foreach ($tasks_list as $tid => $tlabel) {
-            foreach ($catalog as $pkey => $plabel) { $ensureRow($tid, $pkey, $plabel); }
-            if (isset($raf_saved[$tid])) {
-                foreach ($raf_saved[$tid] as $pkey => $val_r) {
-                    $plabel = ($pkey === 'Z_CIE') ? 'CIE' : ($catalog[$pkey] ?? $pkey);
-                    $ensureRow($tid, $pkey, $plabel);
-                }
+        foreach ($budget_by_task as $tid => $prods) {
+            if (!isset($tasks_list[$tid])) { continue; }
+            foreach ($prods as $pkey => $b_amount) {
+                $plabel = $budget_catalog[$pkey] ?? $pkey;
+                $ensureRow((int) $tid, (string) $pkey, $plabel);
+            }
+        }
+
+        foreach ($raf_saved as $tid => $prods) {
+            if (!isset($tasks_list[$tid])) { continue; }
+            foreach ($prods as $pkey => $val_r) {
+                $plabel = ($pkey === 'Z_CIE') ? 'CIE' : ($catalog[0][$pkey] ?? $budget_catalog[$pkey] ?? $pkey);
+                $ensureRow((int) $tid, (string) $pkey, $plabel);
             }
         }
 
         foreach ($complet as $pkey => &$crow) {
-            $sum_raf = 0.0;
+            $sum_raf    = 0.0;
+            $sum_budget = 0.0;
             foreach ($by_task as $tid => $trows) {
-                if (isset($trows[$pkey])) { $sum_raf += $trows[$pkey]['raf']; }
+                if (isset($trows[$pkey])) {
+                    $sum_raf    += $trows[$pkey]['raf'];
+                    $sum_budget += $trows[$pkey]['budget'];
+                }
             }
-            $crow['raf'] = $sum_raf;
+            $crow['raf']    = $sum_raf;
+            $crow['budget'] = $sum_budget;
         }
         unset($crow);
 
-        ksort($catalog);
+        foreach ($catalog as &$tcat) { ksort($tcat); }
+        unset($tcat);
 
         $all_propal_lines = $this->parent->getPropalLinesByProject($project_id);
         $devis_unassigned = array();
@@ -441,27 +466,25 @@ class AnalyseChantierRecap
         foreach ($all_propal_lines as $pl) {
             $lt = (int) $pl->raw_linktask;
             if ($lt === 0) {
-                $devis_unassigned[] = $pl;
-            } else {
-                $devis_by_task[$lt][] = $pl;
-            }
+            $devis_unassigned[] = $pl;
+        } else {
+            $devis_by_task[$lt][] = $pl;
         }
-
-        $status_info   = ($proj->id > 0) ? $this->parent->calcul->computeProjectProgressAndStatus($proj) : array('pct' => 0.0, 'label' => 'Non démarré', 'badge' => 'badge-status0');
-        $market_values = ($proj->id > 0) ? $this->parent->calcul->computeProjectMarketValues($proj) : array('devis_ht' => 0.0, 'os_ht' => 0.0, 'fac_ht' => 0.0);
-
-        return array(
-            'months'           => $months,
-            'catalog'          => $catalog,
-            'complet'          => $complet,
-            'heures_complet'   => $heures['complet'],
-            'tasks_list'       => $tasks_list,
-            'by_task'          => $by_task,
-            'heures_by_task'   => $heures['by_task'],
-            'devis_unassigned' => $devis_unassigned,
-            'devis_by_task'    => $devis_by_task,
-            'status_info'      => $status_info,
-            'market_values'    => $market_values
+    }
+    $status_info   = ($proj->id > 0) ? $this->parent->calcul->computeProjectProgressAndStatus($proj) : array('pct' => 0.0, 'label' => 'Non démarré', 'badge' => 'badge-status0');
+    $market_values = ($proj->id > 0) ? $this->parent->calcul->computeProjectMarketValues($proj) : array('totals' => array('devis_ht' => 0.0, 'os_ht' => 0.0, 'fac_ht' => 0.0, 'cotraitance_ht' => 0.0), 'lots' => array());
+    return array(
+        'months'           => $months,
+        'catalog'          => $catalog,
+        'complet'          => $complet,
+        'heures_complet'   => $heures['complet'],
+        'tasks_list'       => $tasks_list,
+        'by_task'          => $by_task,
+        'heures_by_task'   => $heures['by_task'],
+        'devis_unassigned' => $devis_unassigned,
+        'devis_by_task'    => $devis_by_task,
+        'status_info'      => $status_info,
+        'market_values'    => $market_values
         );
     }
 }

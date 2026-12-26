@@ -1,0 +1,47 @@
+# Dolibarr language file - fr_FR - analysechantier
+CHARSET=UTF-8
+
+# Module descriptor
+Module500100Name = Analyse Chantier
+Module500100Desc = Analyse financière, contrôle comptable, ventilation des devis/achats et reste à faire par chantier
+
+# Menus & Tabs
+AnalyseChantier = Analyse Chantier
+SuiviMensuel = Suivi Mensuel
+OrphelinsHorsDevis = Orphelins (Hors devis)
+ControleCompta = Contrôle Compta
+RecapChantier = Récap Chantier
+LiensDevisOsFac = Liens Devis / OS / FAC
+DevisEtTaches = Devis & Tâches
+AchatsEtTaches = Achats & Tâches
+
+# Setup page
+AnalyseChantierSetup = Configuration du module Analyse Chantier
+AnalyseChantierSetupPage = Paramètres de ventilation et de contrôle comptable
+ANALYSECHANTIER_SEUIL_ECART = Seuil de tolérance d'écart (€ HT)
+ANALYSECHANTIER_SEUIL_ECARTTooltip = Écart minimal en euros HT à partir duquel une alerte est levée
+ANALYSECHANTIER_COMPTES_COTRAITANCE = Comptes Cotraitance FAF
+ANALYSECHANTIER_COMPTES_COTRAITANCETooltip = Préfixes des comptes de cotraitance déduits du CA (ex: 704001%, séparés par des virgules)
+ANALYSECHANTIER_COMPTES_PENALITE = Comptes Pénalités FAC
+ANALYSECHANTIER_COMPTES_PENALITETooltip = Préfixes des comptes de pénalités isolés du CA (ex: 70473%)
+ANALYSECHANTIER_COMPTES_CIE = Comptes CIE (FAC & FAF)
+ANALYSECHANTIER_COMPTES_CIETooltip = Préfixes des comptes CIE isolés (ex: 70471%)
+ANALYSECHANTIER_COMPTES_REVISION = Comptes Révision de prix FAC
+ANALYSECHANTIER_COMPTES_REVISIONTooltip = Préfixes des comptes de révision de prix (ex: 70472%)
+ANALYSECHANTIER_COMPTES_RG = Comptes Retenue de Garantie (RG)
+ANALYSECHANTIER_COMPTES_RGTooltip = Préfixes des comptes de retenue de garantie (ex: 4117%)
+
+# Project Status & Market Values
+StatusNotStarted = Non démarré
+StatusInProgress = En cours
+StatusFAE = FAE
+StatusCompleted = Terminé
+MarketValue = Valeur du marché
+SignedQuotesTotal = Total Devis Signés HT
+ClientOrdersTotal = Total OS HT
+NetInvoicesTotal = Total Marché FAC HT
+
+# Matrices & Reports
+WecFaeLabel = Wec / FAE
+BudgetDebours = Budget (Débours devis)
+ResteAFaire = Reste à faire

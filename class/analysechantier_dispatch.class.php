@@ -165,4 +165,100 @@ class AnalyseChantierDispatch
         }
         return $lines;
     }
+    /**
+     * Charge la matrice des documents d'un projet (Devis, OS/Commandes, Factures) et leurs liens natifs
+     * @return array{propals: Propal[], commandes: Commande[], factures: Facture[], links_propal_cde: array<string, bool>, links_fac_cde: array<string, bool>}
+     */
+    public function getProjectDocumentsMatrix(int $project_id): array
+    {
+        require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+
+        $propals          = array();
+        $commandes        = array();
+        $factures         = array();
+        $links_propal_cde = array();
+        $links_fac_cde    = array();
+
+        $proj = new Project($this->db);
+        if ($proj->fetch($project_id) <= 0) {
+            return compact('propals', 'commandes', 'factures', 'links_propal_cde', 'links_fac_cde');
+        }
+
+        // 1. Devis du projet
+        $prop_ids = $proj->getElementList('propal', 'propal');
+        if (is_array($prop_ids)) {
+            foreach ($prop_ids as $pid) {
+                $p = new Propal($this->db);
+                if ($p->fetch((int) $pid) > 0) { $propals[(int) $p->id] = $p; }
+            }
+        }
+        uasort($propals, static fn(Propal $a, Propal $b): int => strcmp((string) $a->ref, (string) $b->ref));
+
+        // 2. OS (Commandes clients) du projet
+        $cde_ids = $proj->getElementList('commande', 'commande');
+        if (is_array($cde_ids)) {
+            foreach ($cde_ids as $cid) {
+                $c = new Commande($this->db);
+                if ($c->fetch((int) $cid) > 0) {
+                    $commandes[(int) $c->id] = $c;
+                    $c->fetchObjectLinked();
+
+                    foreach (($c->linkedObjects['propal'] ?? array()) as $linked_p) {
+                        $links_propal_cde[((int) $linked_p->id).'_'.((int) $c->id)] = true;
+                    }
+                    foreach (($c->linkedObjects['facture'] ?? array()) as $linked_f) {
+                        $links_fac_cde[((int) $linked_f->id).'_'.((int) $c->id)] = true;
+                    }
+                }
+            }
+        }
+        uasort($commandes, static fn(Commande $a, Commande $b): int => strcmp((string) $a->ref, (string) $b->ref));
+
+        // 3. Factures clients du projet
+        $fac_ids = $proj->getElementList('facture', 'facture');
+        if (is_array($fac_ids)) {
+            foreach ($fac_ids as $fid) {
+                $f = new Facture($this->db);
+                if ($f->fetch((int) $fid) > 0) { $factures[(int) $f->id] = $f; }
+            }
+        }
+        uasort($factures, static fn(Facture $a, Facture $b): int => ($a->date <=> $b->date) ?: strcmp((string) $a->ref, (string) $b->ref));
+
+        return compact('propals', 'commandes', 'factures', 'links_propal_cde', 'links_fac_cde');
+    }
+
+    /**
+     * Ajoute ou supprime un lien natif Dolibarr entre un Devis/Facture et une Commande (OS)
+     */
+    public function toggleDocumentLink(string $doc_type, int $doc_id, int $cde_id, bool $should_link): bool
+    {
+        require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+
+        $cde = new Commande($this->db);
+        if ($cde->fetch($cde_id) <= 0) { return false; }
+
+        if ($doc_type === 'propal') {
+            $doc = new Propal($this->db);
+            if ($doc->fetch($doc_id) <= 0) { return false; }
+            if ($should_link) {
+                return ($doc->add_object_linked('commande', $cde_id) > 0);
+            }
+            $doc->deleteObjectLinked(0, '', $cde_id, 'commande');
+            $cde->deleteObjectLinked($doc_id, 'propal', 0, '');
+            return true;
+        }
+
+        if ($doc_type === 'facture') {
+            $doc = new Facture($this->db);
+            if ($doc->fetch($doc_id) <= 0) { return false; }
+            if ($should_link) {
+                return ($cde->add_object_linked('facture', $doc_id) > 0);
+            }
+            $cde->deleteObjectLinked(0, '', $doc_id, 'facture');
+            $doc->deleteObjectLinked($cde_id, 'commande', 0, '');
+            return true;
+        }
+
+        return false;
+    }
 }

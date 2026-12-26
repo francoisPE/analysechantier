@@ -23,7 +23,7 @@ class AnalyseChantierCalcul
         return array(
             'ref' => $ref ?: 'SANS-PROJ', 'titre' => $titre ?: 'Sans projet rattaché', 'months' => array(),
             'progress_pct' => 0.0, 'status_label' => 'Non démarré', 'status_badge' => 'badge-status0',
-            'market_devis_ht' => 0.0, 'market_os_ht' => 0.0, 'market_fac_ht' => 0.0,
+            'market_devis_ht' => 0.0, 'market_os_ht' => 0.0, 'market_fac_ht' => 0.0, 'market_cotraitance_ht' => 0.0, 'market_lots' => array(),
             'tot_disp_fac' => 0.0, 'tot_orph_fac' => 0.0, 'tot_tab_fac' => 0.0, 'tot_cpt_fac' => 0.0, 'tot_disp_fac_cpt_only' => 0.0,
             'tot_penalite' => 0.0, 'tot_rg' => 0.0, 'tot_cie' => 0.0, 'tot_revision' => 0.0, 'tot_prorata' => 0.0,
             'tot_wec_fae'  => 0.0,
@@ -124,7 +124,6 @@ class AnalyseChantierCalcul
             }
         }
     }
-
     private function getLineFullMarketHT(object $line): float
     {
         return ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
@@ -186,61 +185,189 @@ class AnalyseChantierCalcul
             }
         }
     }
+
     /**
-     * Calcule les 3 sources de valeur du marché d'un projet (Devis signés, OS/Commandes, FAC nettes hors spéciaux)
-     * @return array{devis_ht: float, os_ht: float, fac_ht: float}
+     * Calcule le taux d'avancement global d'un projet et sa classification métier
+     * @return array{pct: float, label: string, badge: string}
+     */
+    public function computeProjectProgressAndStatus(Project $proj): array
+    {
+        $fac_ids = $proj->getElementList('facture', 'facture');
+        if (!is_array($fac_ids)) {
+            return array('pct' => 0.0, 'label' => 'Non démarré', 'badge' => 'badge-status0');
+        }
+
+        $latest_sit = null;
+        foreach ($fac_ids as $fid) {
+            $fac = new Facture($this->db);
+            if ($fac->fetch((int) $fid) > 0 && (int) $fac->statut > Facture::STATUS_DRAFT && (int) $fac->type === Facture::TYPE_SITUATION) {
+                if ($latest_sit === null || $fac->date > $latest_sit->date || ($fac->date === $latest_sit->date && (int) $fac->id > (int) $latest_sit->id)) {
+                    $latest_sit = $fac;
+                }
+            }
+        }
+
+        if ($latest_sit === null) {
+            return array('pct' => 0.0, 'label' => 'Non démarré', 'badge' => 'badge-status0');
+        }
+
+        $latest_sit->fetch_lines();
+        $total_market_ht = 0.0;
+        $total_billed_ht = 0.0;
+
+        foreach ($latest_sit->lines as $l) {
+            if (!in_array((int) $l->product_type, array(0, 1), true)) { continue; }
+            $acc = $this->parent->resolveLineAccountNumber($l, 'sell');
+            if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
+
+            $total_market_ht += $this->getLineFullMarketHT($l);
+            $total_billed_ht += (float) $l->total_ht;
+        }
+
+        $pct = ($total_market_ht > 0.0) ? round(($total_billed_ht / $total_market_ht) * 100.0, 2) : 0.0;
+        $pct = max(0.0, min(100.0, $pct));
+
+        if ($pct <= 0.0) {
+            return array('pct' => 0.0, 'label' => 'Non démarré', 'badge' => 'badge-status0');
+        }
+        if ($pct < 95.0) {
+            return array('pct' => $pct, 'label' => 'En cours', 'badge' => 'badge-status4');
+        }
+        if ($pct < 100.0) {
+            return array('pct' => $pct, 'label' => 'FAE', 'badge' => 'badge-status1');
+        }
+        return array('pct' => 100.0, 'label' => 'Terminé', 'badge' => 'badge-status6');
+    }
+
+    public function attachProjectsStatus(array &$projets, int $project_id): void
+    {
+        foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
+            if (!isset($projets[$pid])) { continue; }
+            $st = $this->computeProjectProgressAndStatus($proj);
+            $projets[$pid]['progress_pct'] = $st['pct'];
+            $projets[$pid]['status_label'] = $st['label'];
+            $projets[$pid]['status_badge'] = $st['badge'];
+        }
+    }
+    /**
+     * Lit les lots du marché depuis la vue an_marche_lots (Situations, Factures standard, OS seuls, Devis seuls)
+     * avec le montant HT détaillé de chaque Devis, OS et Facture (qty * subprice)
+     * @return array{
+     *     totals: array{devis_ht: float, os_ht: float, fac_ht: float, cotraitance_ht: float},
+     *     lots: array<string, array<string, mixed>>
+     * }
      */
     public function computeProjectMarketValues(Project $proj): array
     {
+        global $conf;
         require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
 
-        $devis_ht = 0.0;
-        $os_ht    = 0.0;
-        $fac_ht   = 0.0;
+        $project_id     = (int) $proj->id;
+        $lots           = array();
+        $tot_devis      = 0.0;
+        $tot_os         = 0.0;
+        $tot_fac        = 0.0;
+        $cotraitance_ht = 0.0;
 
-        // 1. Somme des devis signés (et facturés le cas échéant)
-        $propal_ids = $proj->getElementList('propal', 'propal');
-        if (is_array($propal_ids)) {
-            foreach ($propal_ids as $pid_prop) {
-                $prop = new Propal($this->db);
-                if ($prop->fetch((int) $pid_prop) > 0 && in_array((int) $prop->statut, array(Propal::STATUS_SIGNED, Propal::STATUS_BILLED), true)) {
-                    $devis_ht += (float) $prop->total_ht;
-                }
-            }
-        }
+        $sql = "SELECT * FROM ".MAIN_DB_PREFIX."an_marche_lots WHERE projet_id = ".$project_id." AND entity = ".((int) $conf->entity)." ORDER BY cycle_ref ASC";
+        $res = $this->db->query($sql);
 
-        // 2. Somme des OS = Commandes clients validées
-        $cde_ids = $proj->getElementList('commande', 'commande');
-        if (is_array($cde_ids)) {
-            foreach ($cde_ids as $cid) {
-                $cde = new Commande($this->db);
-                if ($cde->fetch((int) $cid) > 0 && (int) $cde->statut >= Commande::STATUS_VALIDATED) {
-                    $os_ht += (float) $cde->total_ht;
-                }
-            }
-        }
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $cycle_ref   = (string) $obj->cycle_ref;
+                $devis_items = array();
+                $os_items    = array();
+                $fac_items   = array();
+                $devis_ht    = 0.0;
+                $os_ht       = 0.0;
+                $fac_ht      = 0.0;
 
-        // 3. Somme cumulée des FAC nettes (hors pénalité, CIE, RG, révision et cotraitance)
-        $fac_ids = $proj->getElementList('facture', 'facture');
-        if (is_array($fac_ids)) {
-            foreach ($fac_ids as $fid) {
-                $fac = new Facture($this->db);
-                if ($fac->fetch((int) $fid) <= 0 || (int) $fac->statut <= Facture::STATUS_DRAFT || (int) $fac->type === Facture::TYPE_DEPOSIT) {
-                    continue;
-                }
-                $fac->fetch_lines();
-                foreach ($fac->lines as $l) {
-                    if (!in_array((int) $l->product_type, array(0, 1), true)) { continue; }
-                    if (!empty($l->fk_remise_except) && (int) $l->fk_remise_except > 0) { continue; }
-                    $acc = $this->parent->resolveLineAccountNumber($l, 'sell');
-                    if ($this->parent->getFacSpecialType($acc) === null && str_starts_with($acc, '7')) {
-                        $fac_ht += $this->parent->getNetLineTotalHT((int) $l->id, (int) $fac->type, (float) $l->total_ht);
+                // 1. Détail et somme de chaque Devis signé rattaché au lot
+                if (!empty($obj->devis_ids)) {
+                    foreach (array_unique(array_map('intval', explode(',', (string) $obj->devis_ids))) as $prid) {
+                        if ($prid <= 0) { continue; }
+                        $prop = new Propal($this->db);
+                        if ($prop->fetch($prid) > 0) {
+                            $amt = round((float) $prop->total_ht, 2);
+                            $devis_ht += $amt;
+                            $devis_items[] = array(
+                                'id'     => (int) $prop->id,
+                                'ref'    => (string) $prop->ref,
+                                'amount' => $amt,
+                                'url'    => DOL_URL_ROOT.'/comm/propal/card.php?id='.$prop->id,
+                            );
+                        }
                     }
                 }
+
+                // 2. Détail et somme de chaque OS (Commande client) rattaché au lot
+                if (!empty($obj->os_ids)) {
+                    foreach (array_unique(array_map('intval', explode(',', (string) $obj->os_ids))) as $cid) {
+                        if ($cid <= 0) { continue; }
+                        $cde = new Commande($this->db);
+                        if ($cde->fetch($cid) > 0) {
+                            $amt = round((float) $cde->total_ht, 2);
+                            $os_ht += $amt;
+                            $os_items[] = array(
+                                'id'     => (int) $cde->id,
+                                'ref'    => (string) $cde->ref,
+                                'amount' => $amt,
+                                'url'    => DOL_URL_ROOT.'/commande/card.php?id='.$cde->id,
+                            );
+                        }
+                    }
+                }
+
+                // 3. Détail et cumul des Factures du lot via qty * subprice (dernière situation du cycle ou facture standard/avoir)
+                if (!empty($obj->fac_ids)) {
+                    foreach (array_unique(array_map('intval', explode(',', (string) $obj->fac_ids))) as $fid) {
+                        if ($fid <= 0) { continue; }
+                        $fac = new Facture($this->db);
+                        if ($fac->fetch($fid) > 0) {
+                            $fac->fetch_lines();
+                            $f_sum = 0.0;
+                            foreach ($fac->lines as $l) {
+                                if (!in_array((int) $l->product_type, array(0, 1), true)) { continue; }
+                                if (!empty($l->fk_remise_except) && (int) $l->fk_remise_except > 0) { continue; }
+                                $acc = $this->parent->resolveLineAccountNumber($l, 'sell');
+                                if ($this->parent->getFacSpecialType($acc) === null && str_starts_with($acc, '7')) {
+                                    $f_sum += $this->getLineFullMarketHT($l);
+                                }
+                            }
+                            $f_sum   = round($f_sum, 2);
+                            $fac_ht += $f_sum;
+                            $fac_items[] = array(
+                                'id'     => (int) $fac->id,
+                                'ref'    => (string) $fac->ref,
+                                'amount' => $f_sum,
+                                'url'    => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fac->id,
+                            );
+                        }
+                    }
+                }
+
+                $devis_ht = round($devis_ht, 2);
+                $os_ht    = round($os_ht, 2);
+                $fac_ht   = round($fac_ht, 2);
+
+                $lots[$cycle_ref] = array(
+                    'cycle_ref'   => $cycle_ref,
+                    'lot_type'    => (string) $obj->lot_type,
+                    'devis_items' => $devis_items,
+                    'os_items'    => $os_items,
+                    'fac_items'   => $fac_items,
+                    'devis_ht'    => $devis_ht,
+                    'os_ht'       => $os_ht,
+                    'fac_ht'      => $fac_ht,
+                );
+
+                $tot_devis += $devis_ht;
+                $tot_os    += $os_ht;
+                $tot_fac   += $fac_ht;
             }
         }
 
-        // Déduction de la cotraitance (FAF) sur le cumul FAC net du marché
+        // Déduction globale de la cotraitance (FAF) du projet
         $faf_ids = $proj->getElementList('invoice_supplier', 'facture_fourn');
         if (is_array($faf_ids)) {
             foreach ($faf_ids as $ffid) {
@@ -253,17 +380,19 @@ class AnalyseChantierCalcul
                     if ((int) $l->product_type === 9) { continue; }
                     if (!empty($l->fk_remise_except) && (int) $l->fk_remise_except > 0) { continue; }
                     $acc = $this->parent->resolveLineAccountNumber($l, 'buy');
-                    if ($this->parent->isCotraitanceAccount($acc)) {
-                        $fac_ht -= (float) $l->total_ht;
-                    }
+                    if ($this->parent->isCotraitanceAccount($acc)) { $cotraitance_ht += (float) $l->total_ht; }
                 }
             }
         }
 
         return array(
-            'devis_ht' => round($devis_ht, 2),
-            'os_ht'    => round($os_ht, 2),
-            'fac_ht'   => round($fac_ht, 2),
+            'totals' => array(
+                'devis_ht'       => round($tot_devis, 2),
+                'os_ht'          => round($tot_os, 2),
+                'fac_ht'         => round($tot_fac - $cotraitance_ht, 2),
+                'cotraitance_ht' => round($cotraitance_ht, 2),
+            ),
+            'lots' => $lots,
         );
     }
 
@@ -272,10 +401,11 @@ class AnalyseChantierCalcul
         foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
             if (!isset($projets[$pid])) { continue; }
             $mv = $this->computeProjectMarketValues($proj);
-            $projets[$pid]['market_devis_ht'] = $mv['devis_ht'];
-            $projets[$pid]['market_os_ht']    = $mv['os_ht'];
-            $projets[$pid]['market_fac_ht']   = $mv['fac_ht'];
+            $projets[$pid]['market_devis_ht']       = $mv['totals']['devis_ht'];
+            $projets[$pid]['market_os_ht']          = $mv['totals']['os_ht'];
+            $projets[$pid]['market_fac_ht']         = $mv['totals']['fac_ht'];
+            $projets[$pid]['market_cotraitance_ht'] = $mv['totals']['cotraitance_ht'];
+            $projets[$pid]['market_lots']           = $mv['lots'];
         }
     }
-
 }

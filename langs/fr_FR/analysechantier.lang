@@ -1,5 +1,142 @@
+# Dolibarr language file - fr_FR - analysechantier
+CHARSET=UTF-8
+
+# Module & Menus
 Module500100Name = Analyse Chantier
-Module500100Desc = Analyse mensuelle des factures clients (fac) et fournisseurs (faf) par projet et par tâche
-Analyse Chantier = Analyse Chantier
-Suivi Mensuel = Suivi Mensuel
-Orphelins (fac) = Orphelins (fac)
+Module500100Desc = Analyse financière, contrôle comptable, ventilation des devis/achats et reste à faire par chantier
+AnalyseChantier = Analyse Chantier
+SuiviMensuel = Suivi Mensuel
+OrphelinsHorsDevis = Orphelins (Hors devis)
+ControleCompta = Contrôle Compta
+RecapChantier = Récap Chantier
+LiensDevisOsFac = Liens Devis / OS / FAC
+DevisEtTaches = Devis & Tâches
+AchatsEtTaches = Achats & Tâches
+
+# Configuration (admin/setup.php)
+AnalyseChantierSetup = Configuration du module Analyse Chantier
+AnalyseChantierSetupPage = Paramètres des comptes spéciaux et seuils de contrôle
+AccountancyParameters = Paramètres comptables et seuils
+ANALYSECHANTIER_COMPTES_COTRAITANCE = Comptes Cotraitance FAF
+ANALYSECHANTIER_COMPTES_COTRAITANCETooltip = Préfixes des comptes de cotraitance déduits du CA (ex : 704001%, séparés par des virgules)
+ANALYSECHANTIER_COMPTES_PENALITE = Comptes Pénalités FAC
+ANALYSECHANTIER_COMPTES_PENALITETooltip = Préfixes des comptes de pénalités isolés du CA (ex : 70473%)
+ANALYSECHANTIER_COMPTES_CIE = Comptes CIE (FAC & FAF)
+ANALYSECHANTIER_COMPTES_CIETooltip = Préfixes des comptes CIE isolés (ex : 70471%)
+ANALYSECHANTIER_COMPTES_REVISION = Comptes Révision de prix FAC
+ANALYSECHANTIER_COMPTES_REVISIONTooltip = Préfixes des comptes de révision de prix (ex : 70472%)
+ANALYSECHANTIER_COMPTES_RG = Comptes Retenue de Garantie (RG)
+ANALYSECHANTIER_COMPTES_RGTooltip = Préfixes des comptes de retenue de garantie (ex : 4117%)
+ANALYSECHANTIER_SEUIL_ECART = Seuil de tolérance d'écart (€ HT)
+ANALYSECHANTIER_SEUIL_ECARTTooltip = Écart minimal en euros HT à partir duquel une alerte est levée
+
+# Statuts & Valeur du marché
+StatusAll = -- Tous les états --
+StatusNotStarted = Non démarré
+StatusInProgress = En cours
+StatusFAE = FAE
+StatusCompleted = Terminé
+GlobalProgressState = État d'avancement global
+MarketLotCycle = Lot / Cycle Situation
+MarketQuotesDetail = Détail Devis Signés (HT)
+MarketOrdersDetail = Détail OS / Commandes (HT)
+MarketInvoicesDetail = Détail Factures (qty × subprice)
+MarketQuotesTotal = Total Devis HT
+MarketOrdersTotal = Total OS HT
+MarketInvoicesTotal = Total Marché FAC HT
+MarketGrandTotal = TOTAL MARCHÉ CHANTIER
+MarketCotraitanceDed = Déduction Cotraitance (FAF) sur le chantier
+MarketNoLot = Aucun devis signé, OS ou facture rattaché à ce chantier.
+
+# Suivi Mensuel Glissant (tabs/index.php)
+RollingReportTitle = Suivi Mensuel Glissant par Chantier
+EndMonth = Mois de fin
+PreviousMonthsCount = Mois antérieurs
+ProjectFilter = Chantier
+ProgressFilter = État avancement
+FilterButton = Filtrer
+GlobalSynthesisTitle = SYNTHÈSE GLOBALE (Tous chantiers)
+NoProjectMatching = Aucun chantier ne correspond aux critères sélectionnés sur cette période.
+RubricCol = Rubrique
+TotalPeriodCol = Total Période
+FacNetSales = FAC (Ventes nettes)
+PenaltiesFac = Pénalités (FAC)
+PriceRevision = Révision de prix
+RetentionGuarantee = Retenue de Garantie (RG)
+CieFacFaf = CIE (FAC & FAF)
+WecFaeTitle = Wec / FAE
+WecFaeSub = (Reliquat ≥ 95%)
+TotalFafPurchases = Total FAF (Achats)
+GrossMarginTitle = Marge Brute (FAC + Wec/FAE - FAF)
+
+# Contrôle Compta (tabs/controle.php)
+ControlePageTitle = Contrôle de Cohérence Comptable & Ventilation par Chantier
+YearLabel = Année
+NoDataForYear = Aucune donnée enregistrée sur l'année %s pour ces critères.
+GroupSalesFac = Ventes / Factures Clients (FAC)
+GroupSpecialsSit = Comptes Spéciaux & Situations
+GroupPurchasesFaf = Achats / Factures Fournisseurs (FAF)
+ColDispFac = Depuis Détails FAC/Tâches
+ColOrphFac = FAC Orphelins
+ColTabFac = Depuis FAC
+ColCptFac = Compta FAC
+ColStatusFac = Statut FAC
+ColPenalties = Pénalités
+ColRg = RG
+ColCie = CIE
+ColRevision = Révision
+ColProrata = Prorata
+ColDispFaf = Détail Des FAF/Tâche
+ColOrphFaf = FAF Orphelins
+ColTabFaf = Depuis FAF
+ColCptFaf = Compta FAF
+ColStatusFaf = Statut FAF
+BadgeGap = Écart
+BadgeOk = OK
+
+# Récap Chantier (tabs/chantier_recap.php)
+ChantierRecapTitle = Récapitulatif Chantier : Heures, Budget Débours, Achats, Devis & Reste à Faire
+RefMonthN = Mois de référence (mois n)
+FoldablePrevMonths = Nombre de mois antérieurs dépliables
+ColBudgetDebours = Budget<br><span class="opacitymedium small">(Débours devis)</span>
+ColUnusedDeposit = Cumul factures<br>d'acompte<br><span class="opacitymedium small">(non utilisé)</span>
+ColDraftInvoices = Cumul factures<br>en brouillons
+ColAllMonthsCumul = Cumul tous<br>les mois
+ColUntilProjectStart = Jusqu'au début<br>du projet
+ColToBeDone = Reste à faire
+BlockComplete = COMPLET
+BlockUnassignedQuotes = Liste devis non affectés
+BlockByTask = PAR TÂCHE
+RowSumHours = Somme des heures
+NoActivityProject = Aucun débours prévu, achat fournisseur ni CIE sur ce projet.
+NoActivityTask = Aucun débours prévu ni achat fournisseur sur cette tâche.
+
+# Matrice Liens Marché (tabs/liens_marche.php)
+LinksMatrixTitle = Matrice de Vérification des Liens : Devis ↔ OS (Commandes) ↔ Factures
+LinksMatrixHelp = Cliquez sur une case à l'intersection d'une ligne (Devis ou Facture) et d'une colonne (OS) pour ajouter ou supprimer immédiatement le lien Dolibarr.
+LinkAddedMsg = Lien ajouté avec succès.
+LinkRemovedMsg = Lien supprimé avec succès.
+LinkErrorMsg = Impossible de modifier ce lien.
+
+# Ventilation Devis, Achats & Orphelins (devis_taches, faf_taches, orphelins)
+DispatchQuotesTitle = Ventilation des Lignes de Devis par Tâche
+DispatchQuotesHelp = Associez chaque ligne de devis (signé ou en brouillon) à une tâche du chantier.
+NoQuoteLinesOnProject = Aucune ligne de devis sur ce chantier.
+TargetTaskCol = Tâche chantier cible
+DispatchPurchasesTitle = Ventilation des Achats Fournisseurs par Tâche
+DispatchPurchasesHelp = Associez chaque ligne de facture fournisseur (hors comptes spéciaux isolés) à une tâche du chantier.
+NoPurchaseLinesOnProject = Aucune ligne de facture fournisseur éligible sur ce chantier.
+SupplierInvoiceCol = Facture Fournisseur
+AccountCol = Compte
+OrphansPageTitle = Contrôle des Lignes Orphelines (Hors devis / Sans tâche)
+OrphansPageHelp = Liste des lignes de factures clients (FAC) et fournisseurs (FAF) rattachées à un chantier sans tâche définie, ou sans chantier du tout.
+OrphanFacSection = Factures Clients (FAC) Orphelines
+OrphanFafSection = Factures Fournisseurs (FAF) Orphelines
+NoOrphanFac = Aucune ligne de facture client orpheline.
+NoOrphanFaf = Aucune ligne de facture fournisseur orpheline.
+StatusOrphanCol = Anomalie / Statut
+
+# Permissions
+PermissionMenuRead = Consulter Analyse Chantier (Menu global)
+PermissionProjectRead = Consulter Analyse Chantier / Projet
+PermissionProjectWrite = Ventiler et saisir le reste à faire

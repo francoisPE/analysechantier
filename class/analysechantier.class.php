@@ -108,7 +108,6 @@ class AnalyseChantier
         }
         return ($side === 'sell') ? '700000' : '600000';
     }
-
     /** @return array<int, Project> */
     public function getEntityProjects(int $project_id = 0): array
     {
@@ -160,6 +159,81 @@ class AnalyseChantier
             for ($i = $nb_prev_months; $i >= 0; $i--) { $months[] = date('Y-m', strtotime('-'.$i.' months', $base_ts)); }
         }
         return $months;
+    }
+
+    /**
+     * Génère le tableau HTML récapitulatif des lots du marché avec le détail HT de chaque Devis, OS et Facture (qty * subprice)
+     */
+    /**
+     * Génère le tableau HTML récapitulatif des lots du marché avec le détail HT de chaque Devis, OS et Facture (qty * subprice)
+     */
+    public function renderMarketLotsHeader(array $lots, array $totals): string
+    {
+        global $langs;
+        $langs->load('analysechantier@analysechantier');
+
+        $formatDocList = static function (array $items): string {
+            if (empty($items)) { return '<span class="opacitymedium">-</span>'; }
+            $lines = array();
+            foreach ($items as $it) {
+                $lines[] = '<a href="'.dol_escape_htmltag($it['url']).'" target="_blank">'.dol_escape_htmltag($it['ref']).'</a> : <strong>'.price($it['amount']).' €</strong>';
+            }
+            return implode('<br>', $lines);
+        };
+
+        $html  = '<div class="fichecenter" style="margin-bottom:8px;">';
+        $html .= '<table class="noborder centpercent" style="background:#f8f9fa; border:1px solid #d8d8d8;">';
+        $html .= '<tr class="liste_titre">';
+        $html .= '<th>'.$langs->trans('MarketLotCycle').' (<code>situation_cycle_ref</code>)</th>';
+        $html .= '<th>'.$langs->trans('MarketQuotesDetail').'</th>';
+        $html .= '<th>'.$langs->trans('MarketOrdersDetail').'</th>';
+        $html .= '<th>'.$langs->trans('MarketInvoicesDetail').'</th>';
+        $html .= '<th class="right">'.$langs->trans('MarketQuotesTotal').'</th>';
+        $html .= '<th class="right">'.$langs->trans('MarketOrdersTotal').'</th>';
+        $html .= '<th class="right">'.$langs->trans('MarketInvoicesTotal').'</th>';
+        $html .= '</tr>';
+
+        if (empty($lots)) {
+            $html .= '<tr class="oddeven"><td colspan="7" class="opacitymedium">'.$langs->trans('MarketNoLot').'</td></tr>';
+        } else {
+            foreach ($lots as $cycle_key => $lot) {
+                $lot_type  = $lot['lot_type'] ?? 'SITUATION';
+                $lot_label = match ($lot_type) {
+                    'FACTURE_STANDARD' => '<strong>'.dol_escape_htmltag($cycle_key).'</strong> <small class="opacitymedium">('.$langs->trans('InvoiceStandard').')</small>',
+                    'OS_SANS_FACTURE'  => '<span style="color:#b35900;">'.dol_escape_htmltag($cycle_key).' <small>(OS)</small></span>',
+                    'DEVIS_SEUL'       => '<span style="color:#b35900;">'.dol_escape_htmltag($cycle_key).' <small>('.$langs->trans('Proposal').')</small></span>',
+                    default            => '<strong>'.dol_escape_htmltag($cycle_key).'</strong>',
+                };
+
+                $html .= '<tr class="oddeven">';
+                $html .= '<td>'.$lot_label.'</td>';
+                $html .= '<td>'.$formatDocList($lot['devis_items'] ?? array()).'</td>';
+                $html .= '<td>'.$formatDocList($lot['os_items'] ?? array()).'</td>';
+                $html .= '<td>'.$formatDocList($lot['fac_items'] ?? array()).'</td>';
+                $html .= '<td class="right"><strong>'.price($lot['devis_ht']).' €</strong></td>';
+                $html .= '<td class="right"><strong>'.price($lot['os_ht']).' €</strong></td>';
+                $html .= '<td class="right"><strong>'.price($lot['fac_ht']).' €</strong></td>';
+                $html .= '</tr>';
+            }
+        }
+
+        if (!empty($totals['cotraitance_ht']) && abs((float) $totals['cotraitance_ht']) >= 0.005) {
+            $html .= '<tr class="oddeven">';
+            $html .= '<td colspan="6" class="right opacitymedium">'.$langs->trans('MarketCotraitanceDed').' :</td>';
+            $html .= '<td class="right" style="color:#b35900;">-'.price($totals['cotraitance_ht']).' €</td>';
+            $html .= '</tr>';
+        }
+
+        $html .= '<tr class="liste_total">';
+        $html .= '<td colspan="4"><strong>'.$langs->trans('MarketGrandTotal').'</strong></td>';
+        $html .= '<td class="right"><strong>'.price($totals['devis_ht'] ?? 0).' € HT</strong></td>';
+        $html .= '<td class="right"><strong>'.price($totals['os_ht'] ?? 0).' € HT</strong></td>';
+        $html .= '<td class="right"><strong>'.price($totals['fac_ht'] ?? 0).' € HT</strong></td>';
+        $html .= '</tr>';
+
+        $html .= '</table>';
+        $html .= '</div>';
+        return $html;
     }
 
     public function getProjectTasksOptions(int $project_id, string $empty_label = '-- À ventiler --'): array { return $this->dispatch->getProjectTasksOptions($project_id, $empty_label); }

@@ -60,90 +60,111 @@ class modAnalyseChantier extends DolibarrModules
             5 => array('ANALYSECHANTIER_COMPTES_RG', 'chaine', '4117%', 'Comptes Retenue de Garantie (% = sous-comptes)', 0, 'current', 1),
         );
 
+        // Permissions du module Analyse Chantier
+        $this->rights = array();
+        $r = 0;
+
+        $this->rights[$r][0] = 500101;
+        $this->rights[$r][1] = 'PermissionMenuRead';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'menu';
+        $this->rights[$r][5] = 'read';
+        $r++;
+
+        $this->rights[$r][0] = 500102;
+        $this->rights[$r][1] = 'PermissionProjectRead';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'project';
+        $this->rights[$r][5] = 'read';
+        $r++;
+
+        $this->rights[$r][0] = 500103;
+        $this->rights[$r][1] = 'PermissionProjectWrite';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'project';
+        $this->rights[$r][5] = 'write';
+        $r++;
+
         // Onglets ajoutés dans la Fiche Projet
         $this->tabs = array(
-            'project:+projet_recap:Récap Achats & RAF:analysechantier@analysechantier:$user->rights->fournisseur->facture->lire:/analysechantier/tabs/projet_recap.php?id=__ID__',
-            'project:+devis_taches:Devis & Tâches:analysechantier@analysechantier:$user->rights->propal->lire:/analysechantier/tabs/devis_taches.php?id=__ID__',
-            'project:+faf_taches:Achats & Tâches:analysechantier@analysechantier:$user->rights->fournisseur->facture->lire:/analysechantier/tabs/faf_taches.php?id=__ID__',
+            'project:+chantier_recap:RecapChantier:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/chantier_recap.php?id=__ID__',
+            'project:+liens_marche:LiensDevisOsFac:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/liens_marche.php?id=__ID__',
+            'project:+devis_taches:DevisEtTaches:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/devis_taches.php?id=__ID__',
+            'project:+faf_taches:AchatsEtTaches:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/faf_taches.php?id=__ID__',
         );
 
         $this->dictionaries = array();
         $this->boxes        = array();
         $this->cronjobs     = array();
 
-        // Permissions
-        $this->rights = array();
-        $r = 0;
-        $this->rights[$r][0] = $this->numero + 1;
-        $this->rights[$r][1] = 'Lire les analyses de chantier';
-        $this->rights[$r][3] = 1;
-        $this->rights[$r][4] = 'lire';
-        $r++;
-
-        // Menus
+        // Menus du module Analyse Chantier
         $this->menu = array();
         $r = 0;
 
+        // Menu principal (Top menu)
         $this->menu[$r] = array(
             'fk_menu'   => '',
             'type'      => 'top',
-            'titre'     => 'Analyse Chantier',
-            'prefix'    => img_picto('', $this->picto, 'class="paddingright pictofixedwidth valignmiddle"'),
+            'titre'     => 'AnalyseChantier',
+            'prefix'    => img_picto('', $this->picto, 'class="pictofixedwidth valignmiddle"'),
             'mainmenu'  => 'analysechantier',
             'leftmenu'  => '',
             'url'       => '/analysechantier/tabs/index.php',
             'langs'     => 'analysechantier@analysechantier',
             'position'  => 1000 + $r,
             'enabled'   => 'isModEnabled("analysechantier")',
-            'perms'     => '$user->rights->facture->lire',
+            'perms'     => '$user->hasRight("analysechantier", "menu", "read")',
             'target'    => '',
             'user'      => 2,
         );
         $r++;
 
+        // Sous-menu gauche 1 : Suivi Mensuel Glissant
         $this->menu[$r] = array(
             'fk_menu'   => 'fk_mainmenu=analysechantier',
             'type'      => 'left',
-            'titre'     => 'Suivi Mensuel',
+            'titre'     => 'SuiviMensuel',
             'mainmenu'  => 'analysechantier',
-            'leftmenu'  => 'analysechantier_report',
+            'leftmenu'  => 'analysechantier_index',
             'url'       => '/analysechantier/tabs/index.php',
             'langs'     => 'analysechantier@analysechantier',
             'position'  => 1000 + $r,
             'enabled'   => 'isModEnabled("analysechantier")',
-            'perms'     => '$user->rights->facture->lire',
+            'perms'     => '$user->hasRight("analysechantier", "menu", "read")',
             'target'    => '',
             'user'      => 2,
         );
         $r++;
 
+        // Sous-menu gauche 2 : Orphelins (Hors devis / Sans tâche)
         $this->menu[$r] = array(
             'fk_menu'   => 'fk_mainmenu=analysechantier',
             'type'      => 'left',
-            'titre'     => 'Orphelins (Hors devis)',
+            'titre'     => 'OrphelinsHorsDevis',
             'mainmenu'  => 'analysechantier',
             'leftmenu'  => 'analysechantier_orphelins',
             'url'       => '/analysechantier/tabs/orphelins.php',
             'langs'     => 'analysechantier@analysechantier',
             'position'  => 1000 + $r,
             'enabled'   => 'isModEnabled("analysechantier")',
-            'perms'     => '$user->rights->facture->lire',
+            'perms'     => '$user->hasRight("analysechantier", "menu", "read")',
             'target'    => '',
             'user'      => 2,
         );
         $r++;
 
+        // Sous-menu gauche 3 : Contrôle Compta
         $this->menu[$r] = array(
             'fk_menu'   => 'fk_mainmenu=analysechantier',
             'type'      => 'left',
-            'titre'     => 'Contrôle Compta',
+            'titre'     => 'ControleCompta',
             'mainmenu'  => 'analysechantier',
             'leftmenu'  => 'analysechantier_controle',
             'url'       => '/analysechantier/tabs/controle.php',
             'langs'     => 'analysechantier@analysechantier',
             'position'  => 1000 + $r,
             'enabled'   => 'isModEnabled("analysechantier")',
-            'perms'     => '$user->rights->facture->lire',
+            'perms'     => '$user->hasRight("analysechantier", "menu", "read")',
             'target'    => '',
             'user'      => 2,
         );
