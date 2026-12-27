@@ -16,7 +16,7 @@ if (!$user->hasRight('analysechantier', 'menu', 'read')) {
 $langs->loadLangs(array("bills", "projects", "suppliers", "accountancy", "analysechantier@analysechantier"));
 
 $year          = GETPOSTISSET('year') ? GETPOST('year', 'int') : (int) dol_print_date(dol_now(), '%Y');
-$project_id    = GETPOST('project_id', 'int');
+$project_id    = GETPOSTINT('project_id');
 $status_filter = GETPOST('status_filter', 'alpha');
 
 $status_options = array(

@@ -118,12 +118,18 @@ class AnalyseChantier
             if ($p->fetch($project_id) > 0) { $list[(int) $p->id] = $p; }
             return $list;
         }
+
         $p_static = new Project($this->db);
-        $records  = $p_static->fetchAll('ASC', 'ref', 0, 0, array('t.entity' => getEntity('project')));
-        if (is_array($records)) {
-            $allowed = $p_static->getProjectsAuthorizedForUser($user, 0, 1);
-            foreach ($records as $p) {
-                if (is_array($allowed) && isset($allowed[$p->id])) { $list[(int) $p->id] = $p; }
+        $allowed  = $p_static->getProjectsAuthorizedForUser($user, 0, 1);
+
+        if (is_array($allowed)) {
+            foreach (array_keys($allowed) as $pid) {
+                $pid = (int) $pid;
+                if ($pid <= 0) { continue; }
+                $p = new Project($this->db);
+                if ($p->fetch($pid) > 0) {
+                    $list[$pid] = $p;
+                }
             }
         }
         return $list;
@@ -234,6 +240,16 @@ class AnalyseChantier
         $html .= '</table>';
         $html .= '</div>';
         return $html;
+    }
+    public function getCoutHoraireMoyen(): float
+    {
+        return (getDolGlobalString('ANALYSECHANTIER_COUTHORAIREMOYEN') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_COUTHORAIREMOYEN') : 45.0;
+    }
+
+    public function getHeureJour(): float
+    {
+        $val = (getDolGlobalString('ANALYSECHANTIER_HEURE_JOUR') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_HEURE_JOUR') : 7.0;
+        return ($val > 0.0) ? $val : 7.0;
     }
 
     public function getProjectTasksOptions(int $project_id, string $empty_label = '-- À ventiler --'): array { return $this->dispatch->getProjectTasksOptions($project_id, $empty_label); }

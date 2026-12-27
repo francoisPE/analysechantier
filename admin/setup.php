@@ -15,18 +15,23 @@ $langs->loadLangs(array("admin", "accountancy", "analysechantier@analysechantier
 
 $action = GETPOST('action', 'aZ09');
 
-$const_list = array(
+$account_consts = array(
     'ANALYSECHANTIER_COMPTES_COTRAITANCE' => '704001%',
     'ANALYSECHANTIER_COMPTES_PENALITE'    => '70473%',
     'ANALYSECHANTIER_COMPTES_CIE'         => '70471%',
     'ANALYSECHANTIER_COMPTES_REVISION'    => '70472%',
     'ANALYSECHANTIER_COMPTES_RG'          => '4117%',
-    'ANALYSECHANTIER_SEUIL_ECART'         => '0.01',
+);
+
+$general_consts = array(
+    'ANALYSECHANTIER_SEUIL_ECART'      => '0.10',
+    'ANALYSECHANTIER_COUTHORAIREMOYEN' => '30',
+    'ANALYSECHANTIER_HEURE_JOUR'       => '7.8',
 );
 
 if ($action === 'update') {
     $error = 0;
-    foreach ($const_list as $key => $default_val) {
+    foreach (array_merge($account_consts, $general_consts) as $key => $default_val) {
         $val = trim((string) GETPOST($key, 'alpha'));
         if ($val === '') { $val = $default_val; }
         if (dolibarr_set_const($db, $key, $val, 'chaine', 0, '', $conf->entity) <= 0) {
@@ -58,6 +63,11 @@ print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="update">';
 
+// =========================================================================
+// GROUPE 1 : NUMÉROS DE COMPTES COMPTABLES + EXPLICATION DU JOKER '%'
+// =========================================================================
+print '<div class="info" style="margin-bottom:8px;">'.$langs->trans("AccountWildcardHelp").'</div>';
+
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
 print '<td>'.$langs->trans("AccountancyParameters").'</td>';
@@ -65,7 +75,7 @@ print '<td>'.$langs->trans("Value").'</td>';
 print '<td>'.$langs->trans("Description").'</td>';
 print '</tr>';
 
-foreach ($const_list as $key => $default_val) {
+foreach ($account_consts as $key => $default_val) {
     $cur_val = (getDolGlobalString($key) !== '') ? getDolGlobalString($key) : $default_val;
     print '<tr class="oddeven">';
     print '<td class="titlefield"><strong>'.$langs->trans($key).'</strong></td>';
@@ -73,7 +83,26 @@ foreach ($const_list as $key => $default_val) {
     print '<td class="opacitymedium">'.$langs->trans($key.'Tooltip').'</td>';
     print '</tr>';
 }
+print '</table><br>';
 
+// =========================================================================
+// GROUPE 2 : SEUIL DE TOLÉRANCE & VALORISATION MAIN-D'ŒUVRE
+// =========================================================================
+print '<table class="noborder centpercent">';
+print '<tr class="liste_titre">';
+print '<td>'.$langs->trans("ThresholdsAndLaborParameters").'</td>';
+print '<td>'.$langs->trans("Value").'</td>';
+print '<td>'.$langs->trans("Description").'</td>';
+print '</tr>';
+
+foreach ($general_consts as $key => $default_val) {
+    $cur_val = (getDolGlobalString($key) !== '') ? getDolGlobalString($key) : $default_val;
+    print '<tr class="oddeven">';
+    print '<td class="titlefield"><strong>'.$langs->trans($key).'</strong></td>';
+    print '<td><input type="number" step="any" name="'.$key.'" value="'.dol_escape_htmltag($cur_val).'" class="flat width100 right"></td>';
+    print '<td class="opacitymedium">'.$langs->trans($key.'Tooltip').'</td>';
+    print '</tr>';
+}
 print '</table>';
 
 print '<div class="center"><br><input type="submit" class="button" value="'.$langs->trans("Save").'"></div>';

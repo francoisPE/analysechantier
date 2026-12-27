@@ -124,15 +124,19 @@ class AnalyseChantierCalcul
             }
         }
     }
-    private function getLineFullMarketHT(object $line): float
+    private function getLineFullMarketHT(object $line, int $fac_type = 0): float
     {
-        return ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
+        $val = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
+        if ($fac_type === Facture::TYPE_CREDIT_NOTE && $val > 0.0) {
+            return -$val;
+        }
+        return $val;
     }
 
     /** @return array<int, array{id: int, ref: string, ym: string, wec_fae: float}> */
     public function computeProjectSituationDeltas(Project $proj): array
     {
-        $fac_ids = $proj->getElementList('facture', 'facture');
+        $fac_ids = $proj->get_Element_List('facture', 'facture');
         if (!is_array($fac_ids)) { return array(); }
 
         $results = array();
@@ -192,7 +196,7 @@ class AnalyseChantierCalcul
      */
     public function computeProjectProgressAndStatus(Project $proj): array
     {
-        $fac_ids = $proj->getElementList('facture', 'facture');
+        $fac_ids = $proj->get_Element_List('facture', 'facture');
         if (!is_array($fac_ids)) {
             return array('pct' => 0.0, 'label' => 'Non démarré', 'badge' => 'badge-status0');
         }
@@ -331,7 +335,7 @@ class AnalyseChantierCalcul
                                 if (!empty($l->fk_remise_except) && (int) $l->fk_remise_except > 0) { continue; }
                                 $acc = $this->parent->resolveLineAccountNumber($l, 'sell');
                                 if ($this->parent->getFacSpecialType($acc) === null && str_starts_with($acc, '7')) {
-                                    $f_sum += $this->getLineFullMarketHT($l);
+                                    $f_sum += $this->getLineFullMarketHT($l, (int) $fac->type);
                                 }
                             }
                             $f_sum   = round($f_sum, 2);
@@ -368,7 +372,7 @@ class AnalyseChantierCalcul
         }
 
         // Déduction globale de la cotraitance (FAF) du projet
-        $faf_ids = $proj->getElementList('invoice_supplier', 'facture_fourn');
+        $faf_ids = $proj->get_Element_List('invoice_supplier', 'facture_fourn');
         if (is_array($faf_ids)) {
             foreach ($faf_ids as $ffid) {
                 $faf = new FactureFournisseur($this->db);

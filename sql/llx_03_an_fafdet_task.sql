@@ -1,11 +1,123 @@
 CREATE OR REPLACE VIEW llx_an_fafdet_task AS
-WITH stats_taches_projet AS (
+WITH RECURSIVE stats_taches_projet AS (
     SELECT
         fk_projet AS projet_id,
         COUNT(rowid) AS nb_tasks,
         MIN(rowid) AS unique_task_id
     FROM llx_projet_task
     GROUP BY fk_projet
+),
+lignes_cdefourn_taches AS (
+    SELECT
+        cde.rowid AS cde_id,
+        cde.fk_projet AS projet_id,
+        cfdet.rowid AS cfdet_id,
+        cfdet.fk_product AS cde_prod_id,
+        cfdet.rang AS rang,
+        cfdet.description,
+        cfdet.qty,
+        cfdet.subprice,
+        cfdet_ext.linktask AS task_id
+    FROM llx_commande_fournisseur cde
+    INNER JOIN llx_commande_fournisseurdet cfdet ON cfdet.fk_commande = cde.rowid
+    INNER JOIN llx_commande_fournisseurdet_extrafields cfdet_ext ON cfdet_ext.fk_object = cfdet.rowid
+    WHERE cfdet_ext.linktask > 0
+),
+ancrage_faf AS (
+    SELECT
+        fafdet.rowid AS fafdet_id,
+        cdefaf.cde AS cde_id,
+        (
+            SELECT lct.cfdet_id
+            FROM lignes_cdefourn_taches lct
+            WHERE lct.cde_id = cdefaf.cde
+              AND ROUND(lct.qty, 4) = ROUND(fafdet.qty, 4)
+              AND ROUND(lct.subprice, 4) = ROUND(fafdet.pu_ht, 4)
+              AND (
+                  (COALESCE(lct.cde_prod_id, 0) > 0 AND lct.cde_prod_id = COALESCE(fafdet.fk_product, 0))
+                  OR (COALESCE(lct.cde_prod_id, 0) = 0 AND COALESCE(fafdet.fk_product, 0) = 0)
+              )
+            ORDER BY
+                (CASE WHEN TRIM(lct.description) = TRIM(fafdet.description) THEN 0 ELSE 1 END) ASC,
+                ABS(COALESCE(lct.rang, 0) - COALESCE(fafdet.rang, 0)) ASC,
+                lct.cfdet_id ASC
+            LIMIT 1
+        ) AS matched_cfdet_id,
+        COALESCE(faf.fk_projet, cde_anc.fk_projet) AS base_projet_id,
+        COALESCE(fafdet_ext.linktask, 0) AS manual_task_id,
+        stp.nb_tasks,
+        stp.unique_task_id
+    FROM llx_facture_fourn faf
+    INNER JOIN llx_facture_fourn_det fafdet ON fafdet.fk_facture_fourn = faf.rowid
+    LEFT JOIN llx_an_cdefaf cdefaf ON cdefaf.faf = faf.rowid
+    LEFT JOIN llx_commande_fournisseur cde_anc ON cde_anc.rowid = cdefaf.cde
+    LEFT JOIN llx_facture_fourn_det_extrafields fafdet_ext ON fafdet_ext.fk_object = fafdet.rowid
+    LEFT JOIN stats_taches_projet stp ON stp.projet_id = COALESCE(faf.fk_projet, cde_anc.fk_projet)
+    WHERE faf.fk_statut > 0
+      AND faf.type != 3
+      AND fafdet.product_type != 9
+      AND COALESCE(fafdet.fk_remise_except, 0) = 0
+),
+chaine_faf AS (
+    SELECT
+        anc.fafdet_id,
+        anc.cde_id,
+        lct.cde_prod_id,
+        COALESCE(anc.base_projet_id, lct.projet_id) AS projet_id,
+        CASE
+            WHEN anc.manual_task_id = -1 THEN -1
+            WHEN anc.manual_task_id > 0 THEN anc.manual_task_id
+            WHEN lct.task_id IS NOT NULL THEN lct.task_id
+            WHEN anc.nb_tasks = 1 THEN anc.unique_task_id
+            ELSE NULL
+        END AS task_id,
+        CASE
+            WHEN anc.manual_task_id = -1 THEN '1_PROJET_SEUL'
+            WHEN anc.manual_task_id > 0 THEN '2_MANUEL'
+            WHEN lct.task_id IS NOT NULL THEN '3_AUTO_CDE'
+            WHEN anc.nb_tasks = 1 THEN '4_AUTO_MONO_TACHE'
+            ELSE NULL
+        END AS statut_lien
+    FROM ancrage_faf anc
+    LEFT JOIN lignes_cdefourn_taches lct ON lct.cfdet_id = anc.matched_cfdet_id
+    WHERE lct.task_id IS NOT NULL
+       OR anc.manual_task_id > 0
+       OR anc.manual_task_id = -1
+       OR anc.nb_tasks = 1
+
+    UNION ALL
+
+    -- Propagation vers les avoirs / factures de remplacement (fk_facture_source)
+    SELECT
+        fafdet_avoir.rowid AS fafdet_id,
+        cf.cde_id,
+        cf.cde_prod_id,
+        cf.projet_id,
+        cf.task_id,
+        cf.statut_lien
+    FROM llx_facture_fourn faf_avoir
+    INNER JOIN llx_facture_fourn_det fafdet_avoir ON fafdet_avoir.fk_facture_fourn = faf_avoir.rowid
+    INNER JOIN llx_facture_fourn_det fafdet_src ON fafdet_src.fk_facture_fourn = faf_avoir.fk_facture_source
+    INNER JOIN chaine_faf cf ON cf.fafdet_id = fafdet_src.rowid
+    WHERE faf_avoir.fk_statut > 0
+      AND faf_avoir.type != 3
+      AND fafdet_avoir.product_type != 9
+      AND COALESCE(fafdet_avoir.fk_remise_except, 0) = 0
+      AND (
+          (COALESCE(fafdet_avoir.fk_product, 0) > 0 AND fafdet_avoir.fk_product = fafdet_src.fk_product)
+          OR (COALESCE(fafdet_avoir.fk_product, 0) = 0 AND fafdet_avoir.rang = fafdet_src.rang)
+      )
+),
+chaine_faf_unique AS (
+    SELECT
+        fafdet_id,
+        MIN(cde_id) AS cde_id,
+        MIN(cde_prod_id) AS cde_prod_id,
+        MAX(projet_id) AS projet_id,
+        MAX(task_id) AS task_id,
+        SUBSTRING(MIN(statut_lien), 3) AS statut_lien
+    FROM chaine_faf
+    GROUP BY fafdet_id
 ),
 base_faf AS (
     SELECT
@@ -24,21 +136,22 @@ base_faf AS (
         fafdet.qty,
         fafdet.pu_ht AS subprice,
         fafdet.total_ht,
-        fafdet.fk_product AS prod_id,
+        COALESCE(fafdet.fk_product, cf.cde_prod_id) AS resolved_prod_id,
         COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod_line.accountancy_code_buy, ''), '600000') AS account_number,
-        COALESCE(faf.fk_projet, cde.fk_projet, 0) AS resolved_projet_id,
-        COALESCE(fafdet_ext.linktask, 0) AS manual_task_id
+        COALESCE(faf.fk_projet, cf.projet_id, cde_direct.fk_projet, 0) AS resolved_projet_id,
+        cf.task_id AS cf_task_id,
+        cf.statut_lien AS cf_statut_lien
     FROM llx_facture_fourn faf
     INNER JOIN llx_facture_fourn_det fafdet ON fafdet.fk_facture_fourn = faf.rowid
     LEFT JOIN llx_societe_remise_except rem_ac ON rem_ac.fk_invoice_supplier_line = fafdet.rowid
     LEFT JOIN llx_facture_fourn src_faf_ac ON src_faf_ac.rowid = rem_ac.fk_invoice_supplier_source AND src_faf_ac.type = 3
-    LEFT JOIN llx_facture_fourn_det_extrafields fafdet_ext ON fafdet_ext.fk_object = fafdet.rowid
     LEFT JOIN llx_accounting_account aa ON aa.rowid = fafdet.fk_code_ventilation
     LEFT JOIN llx_product prod_line ON prod_line.rowid = fafdet.fk_product
+    LEFT JOIN chaine_faf_unique cf ON cf.fafdet_id = fafdet.rowid
     LEFT JOIN (
         SELECT faf, MIN(cde) AS cde FROM llx_an_cdefaf GROUP BY faf
-    ) cdefaf ON cdefaf.faf = faf.rowid
-    LEFT JOIN llx_commande_fournisseur cde ON cde.rowid = cdefaf.cde
+    ) cdefaf_direct ON cdefaf_direct.faf = faf.rowid
+    LEFT JOIN llx_commande_fournisseur cde_direct ON cde_direct.rowid = cdefaf_direct.cde
     WHERE faf.fk_statut > 0
       AND faf.type != 3
       AND src_faf_ac.rowid IS NULL
@@ -69,17 +182,12 @@ SELECT
     proj.ref AS projet_ref,
     proj.title AS projet_titre,
     COALESCE(stp.nb_tasks, 0) AS nb_tasks_projet,
+    COALESCE(
+        b.cf_task_id,
+        CASE WHEN b.resolved_projet_id > 0 AND COALESCE(stp.nb_tasks, 0) = 0 THEN -1 ELSE 0 END
+    ) AS task,
     CASE
-        WHEN b.manual_task_id = -1 THEN -1
-        WHEN b.manual_task_id > 0 THEN b.manual_task_id
-        WHEN b.resolved_projet_id > 0 AND stp.nb_tasks = 1 THEN stp.unique_task_id
-        WHEN b.resolved_projet_id > 0 AND COALESCE(stp.nb_tasks, 0) = 0 THEN -1
-        ELSE 0
-    END AS task,
-    CASE
-        WHEN b.manual_task_id = -1 THEN 'PROJET_SEUL'
-        WHEN b.manual_task_id > 0 THEN 'MANUEL'
-        WHEN b.resolved_projet_id > 0 AND stp.nb_tasks = 1 THEN 'AUTO_MONO_TACHE'
+        WHEN b.cf_statut_lien IS NOT NULL THEN b.cf_statut_lien
         WHEN b.resolved_projet_id > 0 AND COALESCE(stp.nb_tasks, 0) = 0 THEN 'PROJET_SEUL'
         ELSE 'ORPHELIN'
     END AS statut_lien
@@ -87,4 +195,4 @@ FROM base_faf b
 INNER JOIN llx_societe soc ON soc.rowid = b.fk_soc
 LEFT JOIN llx_projet proj ON proj.rowid = b.resolved_projet_id
 LEFT JOIN stats_taches_projet stp ON stp.projet_id = b.resolved_projet_id
-LEFT JOIN llx_product prod ON prod.rowid = b.prod_id;
+LEFT JOIN llx_product prod ON prod.rowid = b.resolved_prod_id;

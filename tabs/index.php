@@ -7,6 +7,7 @@ if (!$res) die("Include of main fails");
 
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formprojet.class.php';
+require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 require_once dol_buildpath('/analysechantier/class/analysechantier.class.php', 0);
 
 if (!$user->hasRight('analysechantier', 'menu', 'read')) {
@@ -20,9 +21,8 @@ if (!preg_match('/^\d{4}-\d{2}$/', $end_ym)) {
     $end_ym = dol_print_date(dol_now(), '%Y-%m');
 }
 $nb_prev_months = GETPOSTISSET('nb_prev_months') ? max(0, min(24, GETPOST('nb_prev_months', 'int'))) : 6;
-$project_id     = GETPOST('project_id', 'int');
+$project_id     = GETPOSTINT('project_id');
 $status_filter  = GETPOST('status_filter', 'alpha');
-
 $status_options = array(
     ''            => $langs->trans('StatusAll'),
     'Non démarré' => $langs->trans('StatusNotStarted').' (0 %)',
@@ -69,8 +69,11 @@ print '</form>';
 /**
  * Affiche un tableau mensuel glissant (Synthèse globale ou bloc Projet)
  */
-function renderRollingTable(int $pid, array $block, array $months, array $faf_products, string $url_ajax, Translate $langs): void
+function renderRollingTable(int $pid, array $block, array $months, array $faf_products, string $url_ajax, AnalyseChantier $analyse, Translate $langs): void
 {
+    $heure_jour   = $analyse->getHeureJour();
+    $cout_horaire = $analyse->getCoutHoraireMoyen();
+
     $makeTtAttrs = static function (int $pid, string $type, string $title, string $ym, float $val): string {
         if ($pid <= 0 || abs($val) < 0.005) { return ''; }
         return ' style="cursor:help;" data-tt-type="'.dol_escape_htmltag($type).'" data-tt-title="'.dol_escape_htmltag($title).'" data-tt-projet="'.$pid.'" data-tt-mois="'.dol_escape_htmltag($ym).'"';
@@ -138,6 +141,31 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_wec).' €</strong></td>';
     print '</tr>';
 
+    // Temps passé (Heures / Jours)
+    print '<tr class="oddeven">';
+    print '<td><strong>'.$langs->trans('RowHoursAndDays').'</strong></td>';
+    $tot_h = 0.0;
+    foreach ($months as $ym) {
+        $h_val  = (float) ($block['heures'][$ym] ?? 0.0);
+        $tot_h += $h_val;
+        $days   = $h_val / $heure_jour;
+        print '<td class="right">'.convertSecondToTime((int) round($h_val * 3600), 'allhourmin').' <span class="opacitymedium small">('.price(round($days, 1)).' '.$langs->trans('DaysShort').')</span></td>';
+    }
+    print '<td class="right" style="background-color:#f9f9f9;"><strong>'.convertSecondToTime((int) round($tot_h * 3600), 'allhourmin').'</strong> <span class="opacitymedium small">('.price(round($tot_h / $heure_jour, 1)).' '.$langs->trans('DaysShort').')</span></td>';
+    print '</tr>';
+
+    // Coût Main-d'œuvre (MO)
+    print '<tr class="oddeven">';
+    print '<td><strong>'.$langs->trans('RowLaborCost').'</strong> <span class="opacitymedium small">('.price($cout_horaire).' €/h)</span></td>';
+    $tot_mo = 0.0;
+    foreach ($months as $ym) {
+        $mo_val  = (float) ($block['cout_mo'][$ym] ?? 0.0);
+        $tot_mo += $mo_val;
+        print '<td class="right">'.price($mo_val).' €</td>';
+    }
+    print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_mo).' €</strong></td>';
+    print '</tr>';
+
     $tot_faf_by_month = array_fill_keys($months, 0.0);
     foreach ($faf_products as $pkey => $plabel) {
         if (!isset($block['faf_products'][$pkey])) { continue; }
@@ -172,7 +200,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     print '<td><strong>'.$langs->trans('GrossMarginTitle').'</strong></td>';
     $tot_marge = 0.0;
     foreach ($months as $ym) {
-        $m_val = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0)) - $tot_faf_by_month[$ym];
+        $m_val = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0)) - $tot_faf_by_month[$ym] - ((float) ($block['cout_mo'][$ym] ?? 0.0));
         $tot_marge += $m_val;
         $color = ($m_val < 0) ? ' style="color:#c00;"' : '';
         print '<td class="right"'.$color.'><strong>'.price($m_val).' €</strong></td>';
@@ -181,50 +209,33 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     print '<td class="right"'.$tot_color.'><strong>'.price($tot_marge).' €</strong></td>';
     print '</tr>';
 
-    print '</table>';
-    print '</div><br>';
+    print '</table></div><br>';
 }
 
 if ($project_id <= 0 && $status_filter === '') {
     print '<div class="fichecenter">';
     print '<div class="titre" style="margin-bottom:6px;"><strong>'.$langs->trans('GlobalSynthesisTitle').'</strong></div>';
-    renderRollingTable(0, $synthese, $months, $faf_products, $url_ajax, $langs);
+    renderRollingTable(0, $synthese, $months, $faf_products, $url_ajax, $analyse, $langs);
     print '</div>';
 }
 
 if (empty($projets)) {
     print '<div class="opacitymedium">'.$langs->trans('NoProjectMatching').'</div>';
 } else {
-    $status_key_map = array(
-        'Non démarré' => 'StatusNotStarted',
-        'En cours'    => 'StatusInProgress',
-        'FAE'         => 'StatusFAE',
-        'Terminé'     => 'StatusCompleted',
-    );
+    $status_key_map = array('Non démarré' => 'StatusNotStarted', 'En cours' => 'StatusInProgress', 'FAE' => 'StatusFAE', 'Terminé' => 'StatusCompleted');
     foreach ($projets as $pid => $p) {
         $proj_link = ($pid > 0)
             ? '<a href="'.DOL_URL_ROOT.'/projet/card.php?id='.$pid.'"><strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']).'</a>'
             : '<strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']);
 
-        $raw_st   = $p['status_label'] ?? 'Non démarré';
-        $st_trans = isset($status_key_map[$raw_st]) ? $langs->trans($status_key_map[$raw_st]) : $raw_st;
-
-        $badge_html  = ' <span class="badge '.dol_escape_htmltag($p['status_badge'] ?? 'badge-status0').' marginleftonly">';
-        $badge_html .= dol_escape_htmltag($st_trans).' ('.price((float) ($p['progress_pct'] ?? 0.0)).' %)';
-        $badge_html .= '</span>';
+        $raw_st     = $p['status_label'] ?? 'Non démarré';
+        $st_trans   = isset($status_key_map[$raw_st]) ? $langs->trans($status_key_map[$raw_st]) : $raw_st;
+        $badge_html = ' <span class="badge '.dol_escape_htmltag($p['status_badge'] ?? 'badge-status0').' marginleftonly">'.dol_escape_htmltag($st_trans).' ('.price((float) ($p['progress_pct'] ?? 0.0)).' %)</span>';
 
         print '<div class="fichecenter">';
         print '<div class="titre" style="margin-bottom:4px;">'.$proj_link.$badge_html.'</div>';
-        print $analyse->renderMarketLotsHeader(
-            $p['market_lots'] ?? array(),
-            array(
-                'devis_ht'       => $p['market_devis_ht'] ?? 0.0,
-                'os_ht'          => $p['market_os_ht'] ?? 0.0,
-                'fac_ht'         => $p['market_fac_ht'] ?? 0.0,
-                'cotraitance_ht' => $p['market_cotraitance_ht'] ?? 0.0,
-            )
-        );
-        renderRollingTable((int) $pid, $p['data'], $months, $faf_products, $url_ajax, $langs);
+        print $analyse->renderMarketLotsHeader($p['market_lots'] ?? array(), array('devis_ht' => $p['market_devis_ht'] ?? 0.0, 'os_ht' => $p['market_os_ht'] ?? 0.0, 'fac_ht' => $p['market_fac_ht'] ?? 0.0, 'cotraitance_ht' => $p['market_cotraitance_ht'] ?? 0.0));
+        renderRollingTable((int) $pid, $p['data'], $months, $faf_products, $url_ajax, $analyse, $langs);
         print '</div>';
     }
 }

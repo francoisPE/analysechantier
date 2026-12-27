@@ -50,14 +50,15 @@ class modAnalyseChantier extends DolibarrModules
         $this->warnings_activation     = array();
         $this->warnings_activation_ext = array();
 
-        // Constantes par défaut (% en fin = inclut les sous-comptes)
         $this->const = array(
-            0 => array('ANALYSECHANTIER_SEUIL_ECART', 'chaine', '0.01', 'Seuil de tolérance écart (€ HT)', 0, 'current', 1),
-            1 => array('ANALYSECHANTIER_COMPTES_COTRAITANCE', 'chaine', '704001%', 'Comptes Cotraitance FAF (% = sous-comptes)', 0, 'current', 1),
-            2 => array('ANALYSECHANTIER_COMPTES_PENALITE', 'chaine', '70473%', 'Comptes Pénalités FAC (% = sous-comptes)', 0, 'current', 1),
-            3 => array('ANALYSECHANTIER_COMPTES_CIE', 'chaine', '70471%', 'Comptes CIE (% = sous-comptes)', 0, 'current', 1),
-            4 => array('ANALYSECHANTIER_COMPTES_REVISION', 'chaine', '70472%', 'Comptes Révision de prix FAC (% = sous-comptes)', 0, 'current', 1),
-            5 => array('ANALYSECHANTIER_COMPTES_RG', 'chaine', '4117%', 'Comptes Retenue de Garantie (% = sous-comptes)', 0, 'current', 1),
+            array('ANALYSECHANTIER_COMPTES_COTRAITANCE', 'chaine', '704001%', 'Préfixes des comptes de cotraitance', 0),
+            array('ANALYSECHANTIER_COMPTES_PENALITE', 'chaine', '70473%', 'Préfixes des comptes de pénalités', 0),
+            array('ANALYSECHANTIER_COMPTES_CIE', 'chaine', '70471%', 'Préfixes des comptes CIE', 0),
+            array('ANALYSECHANTIER_COMPTES_REVISION', 'chaine', '70472%', 'Préfixes des comptes de révision de prix', 0),
+            array('ANALYSECHANTIER_COMPTES_RG', 'chaine', '4117%', 'Préfixes des comptes de retenue de garantie', 0),
+            array('ANALYSECHANTIER_SEUIL_ECART', 'chaine', '0.01', 'Seuil de tolérance d\'écart en euros HT', 0),
+            array('ANALYSECHANTIER_COUTHORAIREMOYEN', 'chaine', '45', 'Coût horaire moyen de main-d\'œuvre (€ HT/h)', 0),
+            array('ANALYSECHANTIER_HEURE_JOUR', 'chaine', '7', 'Nombre d\'heures travaillées par jour', 0),
         );
 
         // Permissions du module Analyse Chantier

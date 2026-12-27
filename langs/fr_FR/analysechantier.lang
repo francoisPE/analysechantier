@@ -13,10 +13,18 @@ LiensDevisOsFac = Liens Devis / OS / FAC
 DevisEtTaches = Devis & Tâches
 AchatsEtTaches = Achats & Tâches
 
+# Permissions
+PermissionMenuRead = Consulter Analyse Chantier (Menu global)
+PermissionProjectRead = Consulter Analyse Chantier / Projet
+PermissionProjectWrite = Ventiler et saisir le reste à faire
+
 # Configuration (admin/setup.php)
 AnalyseChantierSetup = Configuration du module Analyse Chantier
-AnalyseChantierSetupPage = Paramètres des comptes spéciaux et seuils de contrôle
-AccountancyParameters = Paramètres comptables et seuils
+AnalyseChantierSetupPage = Paramètres des comptes spéciaux, seuils de contrôle et valorisation de la main-d'œuvre
+AccountancyParameters = Numéros de comptes comptables
+AccountWildcardHelp = Utilisez le caractère joker <strong>%</strong> en fin de racine pour inclure tous les sous-comptes commençant par ce préfixe (ex : <code>70473%</code> inclut <code>704730</code>, <code>704731</code>...). Sans <strong>%</strong>, seul le compte exact est retenu. Séparez plusieurs comptes par une virgule.
+ThresholdsAndLaborParameters = Seuils de contrôle et valorisation main-d'œuvre
+
 ANALYSECHANTIER_COMPTES_COTRAITANCE = Comptes Cotraitance FAF
 ANALYSECHANTIER_COMPTES_COTRAITANCETooltip = Préfixes des comptes de cotraitance déduits du CA (ex : 704001%, séparés par des virgules)
 ANALYSECHANTIER_COMPTES_PENALITE = Comptes Pénalités FAC
@@ -27,8 +35,13 @@ ANALYSECHANTIER_COMPTES_REVISION = Comptes Révision de prix FAC
 ANALYSECHANTIER_COMPTES_REVISIONTooltip = Préfixes des comptes de révision de prix (ex : 70472%)
 ANALYSECHANTIER_COMPTES_RG = Comptes Retenue de Garantie (RG)
 ANALYSECHANTIER_COMPTES_RGTooltip = Préfixes des comptes de retenue de garantie (ex : 4117%)
+
 ANALYSECHANTIER_SEUIL_ECART = Seuil de tolérance d'écart (€ HT)
 ANALYSECHANTIER_SEUIL_ECARTTooltip = Écart minimal en euros HT à partir duquel une alerte est levée
+ANALYSECHANTIER_COUTHORAIREMOYEN = Coût horaire moyen (€ HT/h)
+ANALYSECHANTIER_COUTHORAIREMOYENTooltip = Taux horaire moyen utilisé pour valoriser les temps passés sur les tâches du chantier
+ANALYSECHANTIER_HEURE_JOUR = Nombre d'heures par jour
+ANALYSECHANTIER_HEURE_JOURTooltip = Durée journalière de travail de référence (ex : 7 ou 8 heures/jour)
 
 # Statuts & Valeur du marché
 StatusAll = -- Tous les états --
@@ -66,6 +79,9 @@ RetentionGuarantee = Retenue de Garantie (RG)
 CieFacFaf = CIE (FAC & FAF)
 WecFaeTitle = Wec / FAE
 WecFaeSub = (Reliquat ≥ 95%)
+RowHoursAndDays = Temps passé (Heures / Jours)
+RowLaborCost = Coût Main-d'œuvre (MO)
+DaysShort = j
 TotalFafPurchases = Total FAF (Achats)
 GrossMarginTitle = Marge Brute (FAC + Wec/FAE - FAF)
 
@@ -136,7 +152,4 @@ NoOrphanFac = Aucune ligne de facture client orpheline.
 NoOrphanFaf = Aucune ligne de facture fournisseur orpheline.
 StatusOrphanCol = Anomalie / Statut
 
-# Permissions
-PermissionMenuRead = Consulter Analyse Chantier (Menu global)
-PermissionProjectRead = Consulter Analyse Chantier / Projet
-PermissionProjectWrite = Ventiler et saisir le reste à faire
+PurchasesWithoutProduct = Achats sans produit associé

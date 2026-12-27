@@ -21,9 +21,9 @@ if (!$user->hasRight('analysechantier', 'menu', 'read') && !$user->hasRight('ana
 }
 
 $type      = GETPOST('type', 'aZ09');
-$projet_id = GETPOST('projet_id', 'int');
+$projet_id = GETPOSTINT('projet_id');
 $mois      = GETPOST('mois', 'alpha');
-$task_id   = GETPOSTISSET('task_id') ? GETPOST('task_id', 'int') : null;
+$task_id   = GETPOSTISSET('task_id') ? GETPOSTINT('task_id') : null;
 
 if ($type === '' || !preg_match('/^\d{4}-\d{2}$/', $mois)) {
     echo json_encode(array('items' => array()));

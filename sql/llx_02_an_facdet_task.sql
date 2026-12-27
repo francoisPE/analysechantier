@@ -12,6 +12,7 @@ lignes_dev_taches AS (
         dev.fk_projet AS projet_id,
         devdet.rowid AS devdet_id,
         devdet.fk_product AS dev_prod_id,
+        devdet.rang AS rang,
         devdet.description,
         devdet.qty,
         devdet.subprice,
@@ -30,48 +31,69 @@ stats_taches_projet AS (
     FROM llx_projet_task
     GROUP BY fk_projet
 ),
-chaine_situations AS (
+ancrage_situations AS (
     SELECT
         facdet.rowid AS facdet_id,
         ldf.dev AS dev_id,
-        ldt.devdet_id,
-        ldt.dev_prod_id,
-        COALESCE(fac.fk_projet, ldt.projet_id, dev_anc.fk_projet) AS projet_id,
-        CASE
-            WHEN facdet_ext.linktask = -1 THEN -1
-            WHEN ldt.task_id IS NOT NULL THEN ldt.task_id
-            WHEN facdet_ext.linktask > 0 THEN facdet_ext.linktask
-            WHEN stp.nb_tasks = 1 THEN stp.unique_task_id
-            ELSE NULL
-        END AS task_id,
-        CASE
-            WHEN facdet_ext.linktask = -1 THEN 'PROJET_SEUL'
-            WHEN ldt.task_id IS NOT NULL THEN 'AUTO_DEV'
-            WHEN facdet_ext.linktask > 0 THEN 'MANUEL'
-            WHEN stp.nb_tasks = 1 THEN 'AUTO_MONO_TACHE'
-            ELSE NULL
-        END AS statut_lien
+        (
+            SELECT ldt.devdet_id
+            FROM lignes_dev_taches ldt
+            WHERE ldt.dev_id = ldf.dev
+              AND ROUND(ldt.qty, 4) = ROUND(facdet.qty, 4)
+              AND ROUND(ldt.subprice, 4) = ROUND(facdet.subprice, 4)
+              AND (
+                  (COALESCE(ldt.dev_prod_id, 0) > 0 AND ldt.dev_prod_id = COALESCE(facdet.fk_product, 0))
+                  OR (COALESCE(ldt.dev_prod_id, 0) = 0 AND COALESCE(facdet.fk_product, 0) = 0)
+              )
+            ORDER BY
+                (CASE WHEN TRIM(ldt.description) = TRIM(facdet.description) THEN 0 ELSE 1 END) ASC,
+                ABS(COALESCE(ldt.rang, 0) - COALESCE(facdet.rang, 0)) ASC,
+                ldt.devdet_id ASC
+            LIMIT 1
+        ) AS matched_devdet_id,
+        COALESCE(fac.fk_projet, dev_anc.fk_projet) AS base_projet_id,
+        facdet_ext.linktask AS manuel_linktask,
+        stp.nb_tasks,
+        stp.unique_task_id
     FROM llx_facture fac
     INNER JOIN llx_facturedet facdet ON facdet.fk_facture = fac.rowid
     LEFT JOIN lien_dev_fac ldf ON ldf.fac = fac.rowid
     LEFT JOIN llx_propal dev_anc ON dev_anc.rowid = ldf.dev
-    LEFT JOIN lignes_dev_taches ldt ON ldt.dev_id = ldf.dev
-        AND ldt.qty = facdet.qty
-        AND (ldt.total_ht = facdet.total_ht OR ldt.subprice = facdet.subprice)
-        AND ldt.description = facdet.description
     LEFT JOIN llx_facturedet_extrafields facdet_ext ON facdet_ext.fk_object = facdet.rowid
     LEFT JOIN stats_taches_projet stp ON stp.projet_id = COALESCE(fac.fk_projet, dev_anc.fk_projet)
     WHERE fac.fk_statut > 0
       AND fac.type != 3
       AND facdet.product_type IN (0, 1)
       AND (facdet.fk_prev_id IS NULL OR facdet.fk_prev_id = 0)
-      AND facdet.fk_remise_except IS NULL
-      AND (
-          ldt.task_id IS NOT NULL
-          OR facdet_ext.linktask > 0
-          OR facdet_ext.linktask = -1
-          OR stp.nb_tasks = 1
-      )
+      AND (facdet.fk_remise_except IS NULL OR facdet.fk_remise_except = 0)
+),
+chaine_situations AS (
+    SELECT
+        anc.facdet_id,
+        anc.dev_id,
+        ldt.devdet_id,
+        ldt.dev_prod_id,
+        COALESCE(anc.base_projet_id, ldt.projet_id) AS projet_id,
+        CASE
+            WHEN anc.manuel_linktask = -1 THEN -1
+            WHEN anc.manuel_linktask > 0 THEN anc.manuel_linktask
+            WHEN ldt.task_id IS NOT NULL THEN ldt.task_id
+            WHEN anc.nb_tasks = 1 THEN anc.unique_task_id
+            ELSE NULL
+        END AS task_id,
+        CASE
+            WHEN anc.manuel_linktask = -1 THEN '1_PROJET_SEUL'
+            WHEN anc.manuel_linktask > 0 THEN '2_MANUEL'
+            WHEN ldt.task_id IS NOT NULL THEN '3_AUTO_DEV'
+            WHEN anc.nb_tasks = 1 THEN '4_AUTO_MONO_TACHE'
+            ELSE NULL
+        END AS statut_lien
+    FROM ancrage_situations anc
+    LEFT JOIN lignes_dev_taches ldt ON ldt.devdet_id = anc.matched_devdet_id
+    WHERE ldt.task_id IS NOT NULL
+       OR anc.manuel_linktask > 0
+       OR anc.manuel_linktask = -1
+       OR anc.nb_tasks = 1
 
     UNION ALL
 
@@ -86,6 +108,7 @@ chaine_situations AS (
     FROM llx_facturedet facdet_suiv
     INNER JOIN chaine_situations cs ON facdet_suiv.fk_prev_id = cs.facdet_id
     WHERE facdet_suiv.product_type IN (0, 1)
+      AND (facdet_suiv.fk_remise_except IS NULL OR facdet_suiv.fk_remise_except = 0)
 ),
 chaine_situations_unique AS (
     SELECT
@@ -95,7 +118,7 @@ chaine_situations_unique AS (
         MIN(dev_prod_id) AS dev_prod_id,
         MAX(projet_id) AS projet_id,
         MAX(task_id) AS task_id,
-        MIN(statut_lien) AS statut_lien
+        SUBSTRING(MIN(statut_lien), 3) AS statut_lien
     FROM chaine_situations
     GROUP BY facdet_id
 ),

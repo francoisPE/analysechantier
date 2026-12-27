@@ -1,47 +1,155 @@
-# Dolibarr language file - fr_FR - analysechantier
+# Dolibarr language file - en_US - analysechantier
 CHARSET=UTF-8
 
-# Module descriptor
-Module500100Name = Analyse Chantier
-Module500100Desc = Analyse financière, contrôle comptable, ventilation des devis/achats et reste à faire par chantier
+# Module & Menus
+Module500100Name = Site Analysis
+Module500100Desc = Financial analysis, accounting control, quote/purchase dispatch, and remaining work per project
+AnalyseChantier = Site Analysis
+SuiviMensuel = Monthly Tracking
+OrphelinsHorsDevis = Orphans (No quote)
+ControleCompta = Accounting Control
+RecapChantier = Site Recap
+LiensDevisOsFac = Quotes / PO / Invoices Links
+DevisEtTaches = Quotes & Tasks
+AchatsEtTaches = Purchases & Tasks
 
-# Menus & Tabs
-AnalyseChantier = Analyse Chantier
-SuiviMensuel = Suivi Mensuel
-OrphelinsHorsDevis = Orphelins (Hors devis)
-ControleCompta = Contrôle Compta
-RecapChantier = Récap Chantier
-LiensDevisOsFac = Liens Devis / OS / FAC
-DevisEtTaches = Devis & Tâches
-AchatsEtTaches = Achats & Tâches
+# Permissions
+PermissionMenuRead = View Site Analysis (Global menu)
+PermissionProjectRead = View Site Analysis / Project
+PermissionProjectWrite = Dispatch and enter remaining work
 
-# Setup page
-AnalyseChantierSetup = Configuration du module Analyse Chantier
-AnalyseChantierSetupPage = Paramètres de ventilation et de contrôle comptable
-ANALYSECHANTIER_SEUIL_ECART = Seuil de tolérance d'écart (€ HT)
-ANALYSECHANTIER_SEUIL_ECARTTooltip = Écart minimal en euros HT à partir duquel une alerte est levée
-ANALYSECHANTIER_COMPTES_COTRAITANCE = Comptes Cotraitance FAF
-ANALYSECHANTIER_COMPTES_COTRAITANCETooltip = Préfixes des comptes de cotraitance déduits du CA (ex: 704001%, séparés par des virgules)
-ANALYSECHANTIER_COMPTES_PENALITE = Comptes Pénalités FAC
-ANALYSECHANTIER_COMPTES_PENALITETooltip = Préfixes des comptes de pénalités isolés du CA (ex: 70473%)
-ANALYSECHANTIER_COMPTES_CIE = Comptes CIE (FAC & FAF)
-ANALYSECHANTIER_COMPTES_CIETooltip = Préfixes des comptes CIE isolés (ex: 70471%)
-ANALYSECHANTIER_COMPTES_REVISION = Comptes Révision de prix FAC
-ANALYSECHANTIER_COMPTES_REVISIONTooltip = Préfixes des comptes de révision de prix (ex: 70472%)
-ANALYSECHANTIER_COMPTES_RG = Comptes Retenue de Garantie (RG)
-ANALYSECHANTIER_COMPTES_RGTooltip = Préfixes des comptes de retenue de garantie (ex: 4117%)
+# Configuration (admin/setup.php)
+AnalyseChantierSetup = Site Analysis module setup
+AnalyseChantierSetupPage = Special accounts, control thresholds, and labor valuation settings
+AccountancyParameters = Accounting account numbers
+AccountWildcardHelp = Use the <strong>%</strong> wildcard at the end of a root to include all sub-accounts starting with that prefix (e.g. <code>70473%</code> includes <code>704730</code>, <code>704731</code>...). Without <strong>%</strong>, only the exact account is matched. Separate multiple accounts with a comma.
+ThresholdsAndLaborParameters = Control thresholds and labor valuation
 
-# Project Status & Market Values
-StatusNotStarted = Non démarré
-StatusInProgress = En cours
+ANALYSECHANTIER_COMPTES_COTRAITANCE = Co-contracting FAF accounts
+ANALYSECHANTIER_COMPTES_COTRAITANCETooltip = Co-contracting account prefixes deducted from revenue (e.g. 704001%, comma-separated)
+ANALYSECHANTIER_COMPTES_PENALITE = FAC penalties accounts
+ANALYSECHANTIER_COMPTES_PENALITETooltip = Penalty account prefixes isolated from revenue (e.g. 70473%)
+ANALYSECHANTIER_COMPTES_CIE = CIE accounts (FAC & FAF)
+ANALYSECHANTIER_COMPTES_CIETooltip = Isolated CIE account prefixes (e.g. 70471%)
+ANALYSECHANTIER_COMPTES_REVISION = FAC price revision accounts
+ANALYSECHANTIER_COMPTES_REVISIONTooltip = Price revision account prefixes (e.g. 70472%)
+ANALYSECHANTIER_COMPTES_RG = Retention guarantee (RG) accounts
+ANALYSECHANTIER_COMPTES_RGTooltip = Retention guarantee account prefixes (e.g. 4117%)
+
+ANALYSECHANTIER_SEUIL_ECART = Discrepancy tolerance threshold (€ HT)
+ANALYSECHANTIER_SEUIL_ECARTTooltip = Minimum gap in euros excl. tax that triggers an alert
+ANALYSECHANTIER_COUTHORAIREMOYEN = Average hourly cost (€ HT/h)
+ANALYSECHANTIER_COUTHORAIREMOYENTooltip = Average hourly rate used to value time spent on project tasks
+ANALYSECHANTIER_HEURE_JOUR = Hours per day
+ANALYSECHANTIER_HEURE_JOURTooltip = Reference working hours per day (e.g. 7 or 8 hours/day)
+
+# Statuses & Market value
+StatusAll = -- All statuses --
+StatusNotStarted = Not started
+StatusInProgress = In progress
 StatusFAE = FAE
-StatusCompleted = Terminé
-MarketValue = Valeur du marché
-SignedQuotesTotal = Total Devis Signés HT
-ClientOrdersTotal = Total OS HT
-NetInvoicesTotal = Total Marché FAC HT
+StatusCompleted = Completed
+GlobalProgressState = Overall progress status
+MarketLotCycle = Lot / Billing cycle
+MarketQuotesDetail = Signed Quotes Detail (excl. tax)
+MarketOrdersDetail = PO / Orders Detail (excl. tax)
+MarketInvoicesDetail = Invoices Detail (qty × subprice)
+MarketQuotesTotal = Total Quotes excl. tax
+MarketOrdersTotal = Total PO excl. tax
+MarketInvoicesTotal = Total Market FAC excl. tax
+MarketGrandTotal = TOTAL PROJECT MARKET
+MarketCotraitanceDed = Co-contracting deduction (FAF) on project
+MarketNoLot = No signed quote, PO, or invoice linked to this project.
 
-# Matrices & Reports
-WecFaeLabel = Wec / FAE
-BudgetDebours = Budget (Débours devis)
-ResteAFaire = Reste à faire
+# Rolling Monthly Tracking (tabs/index.php)
+RollingReportTitle = Rolling Monthly Tracking by Project
+EndMonth = End month
+PreviousMonthsCount = Previous months
+ProjectFilter = Project
+ProgressFilter = Progress status
+FilterButton = Filter
+GlobalSynthesisTitle = GLOBAL SUMMARY (All projects)
+NoProjectMatching = No project matches the selected criteria for this period.
+RubricCol = Item
+TotalPeriodCol = Period Total
+FacNetSales = FAC (Net sales)
+PenaltiesFac = Penalties (FAC)
+PriceRevision = Price revision
+RetentionGuarantee = Retention guarantee (RG)
+CieFacFaf = CIE (FAC & FAF)
+WecFaeTitle = WIP / Accrued revenue
+WecFaeSub = (Remaining ≥ 95%)
+RowHoursAndDays = Time spent (Hours / Days)
+RowLaborCost = Labor cost (MO)
+DaysShort = d
+TotalFafPurchases = Total FAF (Purchases)
+GrossMarginTitle = Gross margin (FAC + WIP/Accrued - FAF)
+
+# Accounting Control (tabs/controle.php)
+ControlePageTitle = Accounting Consistency Control & Dispatch by Project
+YearLabel = Year
+NoDataForYear = No data recorded for year %s with these criteria.
+GroupSalesFac = Sales / Customer Invoices (FAC)
+GroupSpecialsSit = Special Accounts & Progress Billing
+GroupPurchasesFaf = Purchases / Supplier Invoices (FAF)
+ColDispFac = From FAC/Task Details
+ColOrphFac = Orphan FAC
+ColTabFac = From FAC
+ColCptFac = Accounting FAC
+ColStatusFac = FAC Status
+ColPenalties = Penalties
+ColRg = RG
+ColCie = CIE
+ColRevision = Revision
+ColProrata = Prorata
+ColDispFaf = FAF/Task Details
+ColOrphFaf = Orphan FAF
+ColTabFaf = From FAF
+ColCptFaf = Accounting FAF
+ColStatusFaf = FAF Status
+BadgeGap = Gap
+BadgeOk = OK
+
+# Project Recap (tabs/chantier_recap.php)
+ChantierRecapTitle = Project Recap: Hours, Direct Cost Budget, Purchases, Quotes & Remaining Work
+RefMonthN = Reference month (month n)
+FoldablePrevMonths = Number of collapsible previous months
+ColBudgetDebours = Budget<br><span class="opacitymedium small">(Quote direct cost)</span>
+ColUnusedDeposit = Cumul deposit<br>invoices<br><span class="opacitymedium small">(unused)</span>
+ColDraftInvoices = Cumul draft<br>invoices
+ColAllMonthsCumul = Cumul all<br>months
+ColUntilProjectStart = Until project<br>start
+ColToBeDone = Remaining work
+BlockComplete = COMPLETE
+BlockUnassignedQuotes = Unassigned quotes list
+BlockByTask = BY TASK
+RowSumHours = Sum of hours
+NoActivityProject = No planned direct cost, supplier purchase, or CIE on this project.
+NoActivityTask = No planned direct cost or supplier purchase on this task.
+
+# Market Links Matrix (tabs/liens_marche.php)
+LinksMatrixTitle = Link Verification Matrix: Quotes ↔ PO (Orders) ↔ Invoices
+LinksMatrixHelp = Click a cell at the intersection of a row (Quote or Invoice) and a column (PO) to immediately add or remove the Dolibarr link.
+LinkAddedMsg = Link added successfully.
+LinkRemovedMsg = Link removed successfully.
+LinkErrorMsg = Unable to modify this link.
+
+# Dispatch Quotes, Purchases & Orphans (devis_taches, faf_taches, orphelins)
+DispatchQuotesTitle = Dispatch Quote Lines by Task
+DispatchQuotesHelp = Assign each quote line (signed or draft) to a project task.
+NoQuoteLinesOnProject = No quote lines on this project.
+TargetTaskCol = Target project task
+DispatchPurchasesTitle = Dispatch Supplier Purchases by Task
+DispatchPurchasesHelp = Assign each supplier invoice line (excluding isolated special accounts) to a project task.
+NoPurchaseLinesOnProject = No eligible supplier invoice lines on this project.
+SupplierInvoiceCol = Supplier Invoice
+AccountCol = Account
+OrphansPageTitle = Orphan Lines Control (No quote / No task)
+OrphansPageHelp = List of customer (FAC) and supplier (FAF) invoice lines linked to a project with no task, or to no project at all.
+OrphanFacSection = Orphan Customer Invoices (FAC)
+OrphanFafSection = Orphan Supplier Invoices (FAF)
+NoOrphanFac = No orphan customer invoice lines.
+NoOrphanFaf = No orphan supplier invoice lines.
+StatusOrphanCol = Anomaly / Status
+
+PurchasesWithoutProduct = Purchases without associated product
