@@ -27,7 +27,7 @@ jQuery(document).ready(function($) {
     var $res = $('#ac-results-container');
     var $sum = $('#ac-summary-box');
 
-    var colKeys = ['disp_fac', 'cotraitance_fac', 'cotraitance', 'penalite', 'cie', 'revision', 'orph_fac', 'tab_fac', 'cpt_fac', 'wec_fae', 'rg', 'prorata', 'disp_faf', 'orph_faf', 'tab_faf', 'cpt_faf'];
+    var colKeys = ['disp_fac', 'cotraitance_fac', 'cotraitance', 'penalite', 'cie', 'revision', 'autre_tiers', 'orph_fac', 'tab_fac', 'tab_fac_autre_tiers', 'cpt_fac', 'wec_fae', 'rg', 'prorata', 'disp_faf', 'orph_faf', 'tab_faf', 'cpt_faf'];
 
     function fmtEuro(val) {
         var n = Math.round((parseFloat(val) || 0) * 100) / 100;
@@ -53,8 +53,10 @@ jQuery(document).ready(function($) {
         tr += '<td class="right"><strong>' + fmtEuro(totals.penalite) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.cie) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.revision) + '</strong></td>';
+        tr += '<td class="right"><strong>' + fmtEuro(totals.autre_tiers) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.orph_fac) + '</strong></td>';
         tr += '<td class="right" style="border-left:1px dashed #ccc;"><strong>' + fmtEuro(totals.tab_fac) + '</strong></td>';
+        tr += '<td class="right"><strong>' + fmtEuro(totals.tab_fac_autre_tiers) + '</strong></td>';
         tr += '<td class="right"><strong>' + (hasCompta ? fmtEuro(totals.cpt_fac) : '-') + '</strong></td><td></td>';
         tr += '<td class="right" style="border-left:1px solid #ccc;"><strong>' + fmtEuro(totals.wec_fae) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.rg) + '</strong></td>';

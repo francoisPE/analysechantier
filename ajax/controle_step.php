@@ -78,7 +78,7 @@ if ($step === 'header') {
     print '<div class="div-table-responsive">';
     print '<table class="tagtable liste" id="ac-proj-table-'.$pid.'" data-projet-id="'.$pid.'" data-ajax-url="'.$url_ajax.'">';
     print '<thead>';
-    print '<tr class="liste_titre"><th></th><th colspan="10" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSalesFac').'</th><th colspan="3" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSpecialsSit').'</th><th colspan="5" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupPurchasesFaf').'</th></tr>';
+    print '<tr class="liste_titre"><th></th><th colspan="12" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSalesFac').'</th><th colspan="3" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSpecialsSit').'</th><th colspan="5" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupPurchasesFaf').'</th></tr>';
     print '<tr class="liste_titre"><th>'.$langs->trans('Month').'</th>';
     print '<th class="right" data-tt-type="disp_fac" style="border-left:1px solid #ccc;">'.$langs->trans('ColFacByDev').'</th>';
     print '<th class="right" data-tt-type="cotraitance_fac">'.$langs->trans('ColCotraitanceFac').'</th>';
@@ -86,8 +86,10 @@ if ($step === 'header') {
     print '<th class="right" data-tt-type="penalite">'.$langs->trans('ColPenalties').'</th>';
     print '<th class="right" data-tt-type="cie">'.$langs->trans('ColCie').'</th>';
     print '<th class="right" data-tt-type="revision">'.$langs->trans('ColRevision').'</th>';
+    print '<th class="right" data-tt-type="autre_tiers">'.$langs->trans('ColOtherTier').'</th>';
     print '<th class="right" data-tt-type="orph_fac">'.$langs->trans('ColOrphDev').'</th>';
     print '<th class="right" data-tt-type="tab_fac" style="border-left:1px dashed #ccc;">'.$langs->trans('ColTabFac').'</th>';
+    print '<th class="right" data-tt-type="tab_fac_autre_tiers">'.$langs->trans('ColTabFacOtherTier').'</th>';
     print '<th class="right" data-tt-type="cpt_fac">'.$langs->trans('ColCptFac').'</th>';
     print '<th class="center">'.$langs->trans('ColStatusFac').'</th>';
     print '<th class="right" data-tt-type="wec_fae" style="border-left:1px solid #ccc;">'.$langs->trans('WecFaeTitle').'</th>';
@@ -127,8 +129,10 @@ if ($step === 'row') {
     print '<td class="right">'.price($m['penalite']).' €</td>';
     print '<td class="right">'.price($m['cie']).' €</td>';
     print '<td class="right">'.price($m['revision']).' €</td>';
+    print '<td class="right">'.price($m['autre_tiers']).' €</td>';
     print '<td class="right"'.(abs($m['orph_fac']) >= $seuil ? ' style="color:#b35900; font-weight:bold;"' : '').'>'.price($m['orph_fac']).' €</td>';
     print '<td class="right" style="border-left:1px dashed #eee;">'.price($m['tab_fac']).' €</td>';
+    print '<td class="right">'.price($m['tab_fac_autre_tiers']).' €</td>';
     print '<td class="right">'.($has_compta ? price($m['cpt_fac']).' €' : '<span class="opacitymedium">-</span>').'</td>';
     print '<td class="center">';
     if ($alert_fac) {

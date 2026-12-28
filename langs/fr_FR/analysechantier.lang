@@ -169,3 +169,6 @@ ColOrphDev = Orphelines dev
 ShowAllProjects = Afficher aussi les chantiers sans écart
 NoData = Aucune donnée disponible.
 NoAnomalyDetected = Aucune anomalie détectée (tous les chantiers sont conformes).
+
+ColOtherTier = Autre tiers
+ColTabFacOtherTier = Depuis FAC autre tiers

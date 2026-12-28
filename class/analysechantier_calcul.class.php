@@ -9,51 +9,45 @@ class AnalyseChantierCalcul
         $this->db = $parent->db;
     }
 
-    /** @return string[] */
-    public function buildMonthsWindow(string $end_ym, int $nb_prev_months, bool $asc = true): array
-    {
-        if (!preg_match('/^(\d{4})-(\d{2})$/', $end_ym, $m)) {
-            return array();
-        }
-        $ts = dol_mktime(12, 0, 0, (int) $m[2], 1, (int) $m[1]);
-        $months = array();
-        for ($i = 0; $i <= $nb_prev_months; $i++) {
-            $months[] = dol_print_date(dol_time_plus_duree($ts, -$i, 'm'), '%Y-%m');
-        }
-        return $asc ? array_reverse($months) : $months;
-    }
-
     public function ensureProjetMonth(array &$projets, int $pid, string $ym, ?string $ref = null, ?string $titre = null): void
     {
         if (!isset($projets[$pid])) {
             $projets[$pid] = array(
-                'id'                  => $pid,
-                'ref'                 => $ref ?: 'SANS-PROJ',
-                'titre'               => $titre ?: 'Sans projet rattaché',
-                'months'              => array(),
-                'tot_disp_fac'        => 0.0,
-                'tot_cotraitance'     => 0.0,
-                'tot_cotraitance_fac' => 0.0,
-                'tot_penalite'        => 0.0,
-                'tot_cie'             => 0.0,
-                'tot_revision'        => 0.0,
-                'tot_orph_fac'        => 0.0,
-                'tot_tab_fac'         => 0.0,
-                'tot_cpt_fac'         => 0.0,
-                'tot_wec_fae'         => 0.0,
-                'tot_rg'              => 0.0,
-                'tot_prorata'         => 0.0,
-                'tot_disp_faf'        => 0.0,
-                'tot_orph_faf'        => 0.0,
-                'tot_tab_faf'         => 0.0,
-                'tot_cpt_faf'         => 0.0,
+                'id'                    => $pid,
+                'ref'                   => $ref ?: 'SANS-PROJ',
+                'titre'                 => $titre ?: 'Sans projet rattaché',
+                'status_label'          => 'Non démarré',
+                'status_badge'          => 'badge-status0',
+                'progress_pct'          => 0.0,
+                'market_lots'           => array(),
+                'market_devis_ht'       => 0.0,
+                'market_os_ht'          => 0.0,
+                'market_fac_ht'         => 0.0,
+                'market_cotraitance_ht' => 0.0,
+                'months'                => array(),
+                'tot_disp_fac'          => 0.0,
+                'tot_cotraitance_fac'   => 0.0,
+                'tot_cotraitance'       => 0.0,
+                'tot_penalite'          => 0.0,
+                'tot_cie'               => 0.0,
+                'tot_revision'          => 0.0,
+                'tot_orph_fac'          => 0.0,
+                'tot_tab_fac'           => 0.0,
+                'tot_cpt_fac'           => 0.0,
+                'tot_wec_fae'           => 0.0,
+                'tot_rg'                => 0.0,
+                'tot_prorata'           => 0.0,
+                'tot_disp_faf'          => 0.0,
+                'tot_orph_faf'          => 0.0,
+                'tot_tab_faf'           => 0.0,
+                'tot_cpt_faf'           => 0.0,
             );
         }
         if (!isset($projets[$pid]['months'][$ym])) {
             $projets[$pid]['months'][$ym] = array(
                 'disp_fac'        => 0.0,
-                'cotraitance'     => 0.0,
                 'cotraitance_fac' => 0.0,
+                'cotraitance'     => 0.0,
                 'penalite'        => 0.0,
                 'cie'             => 0.0,
                 'revision'        => 0.0,
@@ -77,308 +71,116 @@ class AnalyseChantierCalcul
         }
     }
 
-    public function loadFafValues(array &$projets, int $year, int $project_id): void
+    /** @return string[] */
+    public function buildMonthsWindow(string $end_ym, int $nb_prev_months, bool $ascending = true): array
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})$/', $end_ym, $m)) {
+            $end_ym = dol_print_date(dol_now(), '%Y-%m');
+            preg_match('/^(\d{4})-(\d{2})$/', $end_ym, $m);
+        }
+        $ts_end = dol_mktime(12, 0, 0, (int) $m[2], 1, (int) $m[1]);
+        $list   = array();
+        for ($i = 0; $i <= $nb_prev_months; $i++) {
+            $list[] = dol_print_date(dol_time_plus_duree($ts_end, -$i, 'm'), '%Y-%m');
+        }
+        return $ascending ? array_reverse($list) : $list;
+    }
+
+    /** @return array{lots: array<int, array<string, mixed>>, totals: array<string, float>} */
+    public function computeProjectMarketValues(Project $proj): array
     {
         global $conf;
-        $sql  = "SELECT projet, projet_ref, projet_titre, mois, account_number, statut_lien, total_ht ";
-        $sql .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE YEAR(datef) = ".$year." AND entity = ".((int) $conf->entity);
-        if ($project_id > 0) {
-            $sql .= " AND projet = ".$project_id;
-        }
-        $res = $this->db->query($sql);
-        if (!$res) {
-            return;
-        }
+        $pid    = (int) $proj->id;
+        $ent    = (int) $conf->entity;
+        $lots   = array();
+        $totals = array('devis_ht' => 0.0, 'os_ht' => 0.0, 'fac_ht' => 0.0, 'cotraitance_ht' => 0.0, 'grand_total_ht' => 0.0);
 
-        while ($obj = $this->db->fetch_object($res)) {
-            $pid = (int) $obj->projet;
-            $ym  = (string) $obj->mois;
-            $acc = (string) $obj->account_number;
-            $net = (float) $obj->total_ht;
-
-            $this->ensureProjetMonth($projets, $pid, $ym, $obj->projet_ref, $obj->projet_titre);
-
-            if ($this->parent->isCotraitanceAccount($acc)) {
-                $projets[$pid]['months'][$ym]['cotraitance'] -= $net;
-                $projets[$pid]['tot_cotraitance']            -= $net;
-            } elseif ($this->parent->getFacSpecialType($acc) === 'cie') {
-                $projets[$pid]['months'][$ym]['cie'] += $net;
-                $projets[$pid]['tot_cie']            += $net;
-            } elseif (str_starts_with($acc, '6')) {
-                $col = ($obj->statut_lien === 'ORPHELIN') ? 'orph_faf' : 'disp_faf';
-                $projets[$pid]['months'][$ym][$col] += $net;
-                $projets[$pid]['tot_'.$col]         += $net;
+        $sql  = "SELECT cycle_ref, devis_refs, os_refs, fac_refs, devis_ht, os_ht, fac_ht, retained_ht ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."an_marche_lots WHERE projet = ".$pid." AND entity = ".$ent." ORDER BY cycle_ref ASC";
+        $res  = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $ret    = round((float) $obj->retained_ht, 2);
+                $lots[] = array(
+                    'cycle_ref'  => (string) $obj->cycle_ref,
+                    'devis_refs' => (string) ($obj->devis_refs ?? ''),
+                    'os_refs'    => (string) ($obj->os_refs ?? ''),
+                    'fac_refs'   => (string) ($obj->fac_refs ?? ''),
+                    'devis_ht'   => round((float) $obj->devis_ht, 2),
+                    'os_ht'      => round((float) $obj->os_ht, 2),
+                    'fac_ht'     => round((float) $obj->fac_ht, 2),
+                    'retained'   => $ret,
+                );
+                $totals['devis_ht']       += (float) $obj->devis_ht;
+                $totals['os_ht']          += (float) $obj->os_ht;
+                $totals['fac_ht']         += (float) $obj->fac_ht;
+                $totals['grand_total_ht'] += $ret;
             }
         }
+
+        // Déduction de la cotraitance FAF (depuis la table de cache indexée)
+        $sql_ct = "SELECT SUM(total_ht) AS sum_ct FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet = ".$pid." AND entity = ".$ent;
+        $res_ct = $this->db->query($sql_ct, 1);
+        if (!$res_ct) {
+            $res_ct = $this->db->query("SELECT SUM(total_ht) AS sum_ct FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet = ".$pid." AND entity = ".$ent);
+        }
+        if ($res_ct) {
+            // Somme uniquement des lignes dont le compte est cotraitance
+            $sql_ct_det = "SELECT account_number, total_ht FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet = ".$pid." AND entity = ".$ent;
+            $res_ct_det = $this->db->query($sql_ct_det, 1) ?: $this->db->query("SELECT account_number, total_ht FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet = ".$pid." AND entity = ".$ent);
+            if ($res_ct_det) {
+                while ($rct = $this->db->fetch_object($res_ct_det)) {
+                    if ($this->parent->isCotraitanceAccount((string) $rct->account_number)) {
+                        $totals['cotraitance_ht'] += (float) $rct->total_ht;
+                    }
+                }
+            }
+        }
+
+        $totals['cotraitance_ht'] = round($totals['cotraitance_ht'], 2);
+        $totals['grand_total_ht'] = round($totals['grand_total_ht'] - $totals['cotraitance_ht'], 2);
+        return array('lots' => $lots, 'totals' => $totals);
     }
 
     /** @return array{label: string, badge: string, pct: float} */
     public function classifyProjectProgress(Project $proj): array
     {
         $mv       = $this->computeProjectMarketValues($proj);
-        $tot_marc = (float) ($mv['totals']['grand_total_ht'] ?? 0.0);
-        $tot_fac  = (float) ($mv['totals']['fac_ht'] ?? 0.0);
-
+        $tot_marc = (float) $mv['totals']['grand_total_ht'];
+        $tot_fac  = (float) $mv['totals']['fac_ht'];
         if ($tot_marc <= 0.0 && $tot_fac <= 0.0) {
             return array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0);
         }
         $pct = ($tot_marc > 0.0) ? round(($tot_fac / $tot_marc) * 100.0, 1) : 100.0;
-        if ($pct <= 0.0) {
-            return array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0);
-        }
-        if ($pct >= 100.0) {
-            return array('label' => 'Terminé', 'badge' => 'badge-status6', 'pct' => $pct);
-        }
-        if ($pct >= 95.0) {
-            return array('label' => 'FAE', 'badge' => 'badge-status4', 'pct' => $pct);
-        }
-        return array('label' => 'En cours', 'badge' => 'badge-status1', 'pct' => $pct);
-    }
-    /** @return array{lots: array<int, array<string, mixed>>, totals: array<string, float>} */
-    public function computeProjectMarketValues(Project $proj): array
-    {
-        global $conf;
-        $lots = array();
-        $tot_devis = 0.0;
-        $tot_os    = 0.0;
-        $tot_fac   = 0.0;
-        $grand_tot = 0.0;
-
-        $sql = "SELECT * FROM ".MAIN_DB_PREFIX."an_marche_lots WHERE projet_id = ".((int) $proj->id)." AND entity = ".((int) $conf->entity)." ORDER BY last_fac_date ASC, cycle_ref ASC";
-        $res = $this->db->query($sql);
-        if ($res) {
-            while ($obj = $this->db->fetch_object($res)) {
-                $d_sum = 0.0;
-                $o_sum = 0.0;
-                $f_sum = 0.0;
-
-                foreach (array_filter(array_map('intval', explode(',', (string) $obj->devis_ids))) as $did) {
-                    $p = new Propal($this->db);
-                    if ($p->fetch($did) > 0 && ((int) $proj->socid <= 0 || (int) $p->socid === (int) $proj->socid)) {
-                        $d_sum += (float) $p->total_ht;
-                    }
-                }
-                foreach (array_filter(array_map('intval', explode(',', (string) $obj->os_ids))) as $oid) {
-                    $c = new Commande($this->db);
-                    if ($c->fetch($oid) > 0 && ((int) $proj->socid <= 0 || (int) $c->socid === (int) $proj->socid)) {
-                        $o_sum += (float) $c->total_ht;
-                    }
-                }
-                foreach (array_filter(array_map('intval', explode(',', (string) $obj->fac_ids))) as $fid) {
-                    $f = new Facture($this->db);
-                    if ($f->fetch($fid) > 0 && ((int) $proj->socid <= 0 || (int) $f->socid === (int) $proj->socid)) {
-                        $f->fetch_lines();
-                        if (is_array($f->lines)) {
-                            foreach ($f->lines as $l) {
-                                if (!in_array((int) $l->product_type, array(0, 1), true)) { continue; }
-                                if (!empty($l->fk_remise_except) && (int) $l->fk_remise_except > 0) { continue; }
-                                $acc = $this->parent->resolveLineAccountNumber($l, 'sell');
-                                if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
-                                $val = ((float) $l->qty) * ((float) $l->subprice) * (1.0 - (((float) ($l->remise_percent ?? 0.0)) / 100.0));
-                                $f_sum += ((int) $f->type === Facture::TYPE_CREDIT_NOTE && $val > 0.0) ? -$val : $val;
-                            }
-                        }
-                    }
-                }
-
-                $lot_val = ($f_sum != 0.0) ? $f_sum : (($o_sum != 0.0) ? $o_sum : $d_sum);
-                $tot_devis += $d_sum;
-                $tot_os    += $o_sum;
-                $tot_fac   += $f_sum;
-                $grand_tot += $lot_val;
-
-                $lots[] = array(
-                    'cycle_ref'  => (string) $obj->cycle_ref,
-                    'lot_type'   => (string) $obj->lot_type,
-                    'devis_refs' => (string) $obj->devis_refs,
-                    'os_refs'    => (string) $obj->os_refs,
-                    'fac_refs'   => (string) $obj->fac_refs,
-                    'devis_ht'   => $d_sum,
-                    'os_ht'      => $o_sum,
-                    'fac_ht'     => $f_sum,
-                    'retained'   => $lot_val,
-                );
-            }
-        }
-
-        // Cotraitance FAF sur le chantier
-        $cotraitance_ht = 0.0;
-        $sql_cot = "SELECT account_number, total_ht FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet = ".((int) $proj->id)." AND entity = ".((int) $conf->entity);
-        $res_cot = $this->db->query($sql_cot);
-        if ($res_cot) {
-            while ($obj = $this->db->fetch_object($res_cot)) {
-                if ($this->parent->isCotraitanceAccount((string) $obj->account_number)) {
-                    $cotraitance_ht += (float) $obj->total_ht;
-                }
-            }
-        }
-
-        return array(
-            'lots'   => $lots,
-            'totals' => array(
-                'devis_ht'       => $tot_devis,
-                'os_ht'          => $tot_os,
-                'fac_ht'         => $tot_fac,
-                'cotraitance_ht' => $cotraitance_ht,
-                'grand_total_ht' => $grand_tot - $cotraitance_ht,
-            ),
-        );
+        if ($pct >= 100.0) { return array('label' => 'Terminé', 'badge' => 'badge-status6', 'pct' => $pct); }
+        if ($pct >= 95.0)  { return array('label' => 'FAE', 'badge' => 'badge-status4', 'pct' => $pct); }
+        if ($pct > 0.0)    { return array('label' => 'En cours', 'badge' => 'badge-status1', 'pct' => $pct); }
+        return array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0);
     }
 
     public function attachProjectsStatus(array &$projets, int $project_id = 0): void
     {
-        foreach ($projets as $pid => &$p) {
-            if ($pid <= 0) {
-                $p['status_label'] = 'Non démarré';
-                $p['status_badge'] = 'badge-status0';
-                $p['progress_pct'] = 0.0;
-                continue;
-            }
-            $proj = new Project($this->db);
-            if ($proj->fetch((int) $pid) > 0) {
+        foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
+            if (isset($projets[$pid])) {
                 $st = $this->classifyProjectProgress($proj);
-                $p['status_label'] = $st['label'];
-                $p['status_badge'] = $st['badge'];
-                $p['progress_pct'] = $st['pct'];
+                $projets[$pid]['status_label'] = $st['label'];
+                $projets[$pid]['status_badge'] = $st['badge'];
+                $projets[$pid]['progress_pct'] = $st['pct'];
             }
         }
-        unset($p);
     }
 
     public function attachProjectsMarketValues(array &$projets, int $project_id = 0): void
     {
-        foreach ($projets as $pid => &$p) {
-            if ($pid <= 0) { continue; }
-            $proj = new Project($this->db);
-            if ($proj->fetch((int) $pid) > 0) {
-                $mv = $this->computeProjectMarketValues($proj);
-                $p['market_lots']           = $mv['lots'];
-                $p['market_devis_ht']       = $mv['totals']['devis_ht'];
-                $p['market_os_ht']          = $mv['totals']['os_ht'];
-                $p['market_fac_ht']         = $mv['totals']['fac_ht'];
-                $p['market_cotraitance_ht'] = $mv['totals']['cotraitance_ht'];
-            }
-        }
-        unset($p);
-    }
-    public function loadFacValues(array &$projets, int $year, int $project_id): void
-    {
-        global $conf;
-        $ent = (int) $conf->entity;
-        $sql  = "SELECT projet, projet_ref, projet_titre, mois, facdet, fac_type, account_number, is_same_tier, statut_lien, wec_fae, total_ht ";
-        $sql .= "FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE YEAR(datef) = ".$year." AND entity = ".$ent;
-        if ($project_id > 0) {
-            $sql .= " AND projet = ".$project_id;
-        }
-        $res = $this->db->query($sql);
-        if (!$res) {
-            return;
-        }
-
-        while ($obj = $this->db->fetch_object($res)) {
-            $pid = (int) $obj->projet;
-            if ($pid > 0 && (int) $obj->is_same_tier !== 1) {
-                continue;
-            }
-            $ym   = (string) $obj->mois;
-            $acc  = (string) $obj->account_number;
-            $net  = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
-            $spec = $this->parent->getFacSpecialType($acc);
-
-            $this->ensureProjetMonth($projets, $pid, $ym, $obj->projet_ref, $obj->projet_titre);
-
-            if ($spec !== null) {
-                $projets[$pid]['months'][$ym][$spec] += $net;
-                $projets[$pid]['tot_'.$spec]         += $net;
-            } elseif (str_starts_with($acc, '7')) {
-                $col = ($obj->statut_lien === 'ORPHELIN') ? 'orph_fac' : 'disp_fac';
-                $projets[$pid]['months'][$ym][$col] += $net;
-                $projets[$pid]['tot_'.$col]         += $net;
-
-                $wec = (float) ($obj->wec_fae ?? 0.0);
-                if (abs($wec) >= 0.005) {
-                    $projets[$pid]['months'][$ym]['wec_fae'] += $wec;
-                    $projets[$pid]['tot_wec_fae']            += $wec;
-                }
-            }
-        }
-    }
-
-    public function loadWecFaeValues(array &$projets, int $year, int $project_id): void
-    {
         foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
-            foreach ($this->computeProjectSituationDeltas($proj) as $row) {
-                if ((int) substr($row['ym'], 0, 4) !== $year) {
-                    continue;
-                }
-                $this->ensureProjetMonth($projets, $pid, $row['ym'], $proj->ref, $proj->title);
-                $projets[$pid]['months'][$row['ym']]['prorata'] += $row['prorata'];
-                $projets[$pid]['tot_prorata']                   += $row['prorata'];
+            if (isset($projets[$pid])) {
+                $mv = $this->computeProjectMarketValues($proj);
+                $projets[$pid]['market_lots']           = $mv['lots'];
+                $projets[$pid]['market_devis_ht']       = $mv['totals']['devis_ht'];
+                $projets[$pid]['market_os_ht']          = $mv['totals']['os_ht'];
+                $projets[$pid]['market_fac_ht']         = $mv['totals']['fac_ht'];
+                $projets[$pid]['market_cotraitance_ht'] = $mv['totals']['cotraitance_ht'];
             }
         }
-    }
-
-    public function loadRollingWecFaeData(array &$synthese, array &$projets, array $months, int $project_id): void
-    {
-        global $conf;
-        if (empty($months)) {
-            return;
-        }
-        $ent       = (int) $conf->entity;
-        $in_months = "'".implode("','", array_map(fn(string $m): string => $this->db->escape($m), $months))."'";
-        $sql       = "SELECT projet, projet_ref, projet_titre, mois, account_number, is_same_tier, wec_fae ";
-        $sql      .= "FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE mois IN (".$in_months.") AND entity = ".$ent." AND ABS(wec_fae) >= 0.005";
-        if ($project_id > 0) {
-            $sql .= " AND projet = ".$project_id;
-        }
-        $res = $this->db->query($sql);
-        if (!$res) {
-            return;
-        }
-        while ($obj = $this->db->fetch_object($res)) {
-            $pid = (int) $obj->projet;
-            if ($pid > 0 && (int) $obj->is_same_tier !== 1) {
-                continue;
-            }
-            $acc = (string) $obj->account_number;
-            if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) {
-                continue;
-            }
-            $ym  = (string) $obj->mois;
-            $wec = (float) $obj->wec_fae;
-            if (!isset($projets[$pid])) {
-                $projets[$pid] = array('id' => $pid, 'ref' => $obj->projet_ref ?: 'SANS-PROJ', 'titre' => $obj->projet_titre ?: 'Sans projet rattaché', 'data' => array('fac' => array_fill_keys($months, 0.0), 'penalite' => array_fill_keys($months, 0.0), 'revision' => array_fill_keys($months, 0.0), 'rg' => array_fill_keys($months, 0.0), 'cie' => array_fill_keys($months, 0.0), 'wec_fae' => array_fill_keys($months, 0.0), 'heures' => array_fill_keys($months, 0.0), 'cout_mo' => array_fill_keys($months, 0.0), 'faf_products' => array(), 'alerts' => array()));
-            }
-            $synthese['wec_fae'][$ym]              += $wec;
-            $projets[$pid]['data']['wec_fae'][$ym] += $wec;
-        }
-    }
-
-    /** @return array<int, array{ym: string, ref: string, id: int, prorata: float}> */
-    public function computeProjectSituationDeltas(Project $proj): array
-    {
-        $rows    = array();
-        $fac_ids = $proj->get_element_list('facture', 'facture');
-        if (!is_array($fac_ids)) {
-            return $rows;
-        }
-
-        foreach ($fac_ids as $fid) {
-            $fac = new Facture($this->db);
-            if ($fac->fetch((int) $fid) <= 0) { continue; }
-            if ((int) $fac->statut <= 0 || (int) $fac->type !== Facture::TYPE_SITUATION) { continue; }
-            if ((int) $proj->socid > 0 && (int) $fac->socid !== (int) $proj->socid) { continue; }
-
-            $prorata_val = -round((float) ($fac->prorata_discount ?? 0.0), 2);
-            if (abs($prorata_val) >= 0.005) {
-                $rows[] = array(
-                    'ym'      => dol_print_date($fac->date, '%Y-%m'),
-                    'ref'     => (string) $fac->ref,
-                    'id'      => (int) $fac->id,
-                    'prorata' => $prorata_val,
-                );
-            }
-        }
-        return $rows;
     }
 }

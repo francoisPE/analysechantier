@@ -35,6 +35,54 @@ class AnalyseChantier
         $this->controle  = new AnalyseChantierControle($this);
         $this->recap     = new AnalyseChantierRecap($this);
         $this->dispatch  = new AnalyseChantierDispatch($this);
+
+        $this->syncDirtyCache();
+    }
+
+    /** Rafraîchit uniquement les projets marqués modifiés par les triggers MariaDB */
+    /** Rafraîchit uniquement les projets marqués modifiés par les triggers MariaDB (protégé contre la concurrence) */
+    public function syncDirtyCache(): void
+    {
+        static $already_synced = false;
+        if ($already_synced) {
+            return;
+        }
+        $already_synced = true;
+
+        // Vérification ultra-rapide sans verrou si aucun projet n'est en attente
+        $res_check = $this->db->query("SELECT 1 FROM ".MAIN_DB_PREFIX."an_cache_dirty LIMIT 1", 1);
+        if (!$res_check || $this->db->num_rows($res_check) === 0) {
+            return;
+        }
+
+        // Verrou exclusif MariaDB (attente max 5s) pour éviter tout double INSERT simultané
+        $res_lock = $this->db->query("SELECT GET_LOCK('an_sync_dirty_cache', 5) AS lck", 1);
+        if (!$res_lock || (int) ($this->db->fetch_object($res_lock)->lck ?? 0) !== 1) {
+            return;
+        }
+
+        try {
+            $res = $this->db->query("SELECT projet_id FROM ".MAIN_DB_PREFIX."an_cache_dirty", 1);
+            if ($res && $this->db->num_rows($res) > 0) {
+                $dirty_ids = array();
+                while ($obj = $this->db->fetch_object($res)) {
+                    $dirty_ids[] = (int) $obj->projet_id;
+                }
+
+                foreach ($dirty_ids as $pid) {
+                    // On retire d'abord de la file : si un trigger tire pendant le calcul, il le réinscrira
+                    $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_dirty WHERE projet_id = ".$pid, 1);
+
+                    $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE projet = ".$pid, 1);
+                    $this->db->query("INSERT INTO ".MAIN_DB_PREFIX."an_cache_facdet_task SELECT * FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE projet = ".$pid, 1);
+
+                    $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet = ".$pid, 1);
+                    $this->db->query("INSERT INTO ".MAIN_DB_PREFIX."an_cache_fafdet_task SELECT * FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet = ".$pid, 1);
+                }
+            }
+        } finally {
+            $this->db->query("SELECT RELEASE_LOCK('an_sync_dirty_cache')", 1);
+        }
     }
 
     public function getSeuilEcart(): float
@@ -61,14 +109,10 @@ class AnalyseChantier
         }
         foreach (explode(',', $patterns_csv) as $raw_pat) {
             $pat = trim($raw_pat);
-            if ($pat === '') {
-                continue;
-            }
+            if ($pat === '') { continue; }
             if (str_ends_with($pat, '%')) {
                 $prefix = substr($pat, 0, -1);
-                if ($prefix !== '' && str_starts_with($acc, $prefix)) {
-                    return true;
-                }
+                if ($prefix !== '' && str_starts_with($acc, $prefix)) { return true; }
             } elseif ($acc === $pat) {
                 return true;
             }
@@ -271,7 +315,6 @@ class AnalyseChantier
     }
 
     // Délégations façade vers les sous-classes spécialisées
-    public function getConsolidatedData(int $year, int $project_id = 0, string $status_filter = ''): array { return $this->controle->getConsolidatedData($year, $project_id, $status_filter); }
     public function getControleDetails(string $type, int $projet_id, string $mois, ?int $task_id = null): array { return $this->controle->getControleDetails($type, $projet_id, $mois, $task_id); }
     public function getRollingMonthsReport(string $end_ym, int $nb_prev_months = 6, int $project_id = 0): array { return $this->recap->getRollingMonthsReport($end_ym, $nb_prev_months, $project_id); }
     public function getProjectRecapWithToBeDone(int $project_id, string $end_ym, int $nb_prev_months = 6): array { return $this->recap->getProjectRecapWithToBeDone($project_id, $end_ym, $nb_prev_months); }

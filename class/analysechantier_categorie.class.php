@@ -37,13 +37,14 @@ class AnalyseChantierCategorie
     }
 
     /** @return array{facs: Facture[], lines_by_id: array<int, FactureLigne>} */
+    /** @return array{facs: Facture[], other_facs: Facture[], lines_by_id: array<int, FactureLigne>} */
     private function getCachedProjectFactures(int $projet_id): array
     {
         if (isset($this->projectFacturesCache[$projet_id])) {
             return $this->projectFacturesCache[$projet_id];
         }
 
-        $result = array('facs' => array(), 'lines_by_id' => array());
+        $result = array('facs' => array(), 'other_facs' => array(), 'lines_by_id' => array());
         $proj   = $this->getCachedProject($projet_id);
         if ($proj === null) {
             $this->projectFacturesCache[$projet_id] = $result;
@@ -57,10 +58,13 @@ class AnalyseChantierCategorie
                 $fac = new Facture($this->db);
                 if ($fac->fetch((int) $fid) <= 0) { continue; }
                 if ((int) $fac->statut <= 0 || (int) $fac->type === Facture::TYPE_DEPOSIT) { continue; }
-                if ($proj_socid > 0 && (int) $fac->socid !== $proj_socid) { continue; }
 
                 $fac->fetch_lines();
-                $result['facs'][] = $fac;
+                if ($proj_socid > 0 && (int) $fac->socid !== $proj_socid) {
+                    $result['other_facs'][] = $fac;
+                } else {
+                    $result['facs'][] = $fac;
+                }
                 foreach (($fac->lines ?? array()) as $line) {
                     $result['lines_by_id'][(int) $line->id] = $line;
                 }
@@ -437,6 +441,64 @@ class AnalyseChantierCategorie
                     }
                     $grouped[$key]['amount'] += $signed;
                 }
+            }
+        }
+        return $this->finalizeGrouped($grouped, false);
+    }
+    /** Colonne détail : Lignes de factures rattachées au projet provenant d'un autre tiers (is_same_tier = 0) */
+    public function calcAutreTiers(int $projet_id, string $mois): array
+    {
+        if ($projet_id <= 0) {
+            return array('total' => 0.0, 'items' => array());
+        }
+        $grouped = array();
+        foreach ($this->getCachedFacViewRows($projet_id, $mois) as $obj) {
+            if ((int) $obj->is_same_tier !== 0) { continue; }
+            $acc = (string) $obj->account_number;
+            if ($this->parent->getFacSpecialType($acc) === 'rg' || !str_starts_with($acc, '7')) { continue; }
+            $net = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
+            $fid = (int) $obj->fac;
+            if (!isset($grouped[$fid])) {
+                $grouped[$fid] = array('ref' => (string) $obj->fac_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
+            }
+            $grouped[$fid]['amount'] += $net;
+        }
+        return $this->finalizeGrouped($grouped, false);
+    }
+
+    /** Colonne contrôle : Depuis FAC autre tiers (100 % natif Facture via cache projet) */
+    public function calcTabFacAutreTiers(int $projet_id, string $mois): array
+    {
+        if ($projet_id <= 0) {
+            return array('total' => 0.0, 'items' => array());
+        }
+        $grouped = array();
+        $cached  = $this->getCachedProjectFactures($projet_id);
+        $by_id   = $cached['lines_by_id'];
+
+        foreach ($cached['other_facs'] as $fac) {
+            if (dol_print_date($fac->date, '%Y-%m') !== $mois) { continue; }
+            foreach (($fac->lines ?? array()) as $line) {
+                if (!in_array((int) $line->product_type, array(0, 1), true) || !empty($line->fk_remise_except)) { continue; }
+                $acc = $this->parent->resolveLineAccountNumber($line, 'sell');
+                if ($this->parent->getFacSpecialType($acc) === 'rg' || !str_starts_with($acc, '7')) { continue; }
+
+                if ((int) $fac->type === Facture::TYPE_SITUATION) {
+                    $cur_pct  = (float) ($line->situation_percent ?? 100.0);
+                    $prev_id  = (int) ($line->fk_prev_id ?? 0);
+                    $prev_pct = ($prev_id > 0 && isset($by_id[$prev_id])) ? (float) ($by_id[$prev_id]->situation_percent ?? 0.0) : 0.0;
+                    $full_ht  = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
+                    $net      = round($full_ht * (($cur_pct - $prev_pct) / 100.0), 2);
+                } else {
+                    $raw = (float) $line->total_ht;
+                    $net = ((int) $fac->type === Facture::TYPE_CREDIT_NOTE && $raw > 0.0) ? -$raw : $raw;
+                }
+
+                $key = 'FAC_'.$fac->id;
+                if (!isset($grouped[$key])) {
+                    $grouped[$key] = array('ref' => (string) $fac->ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fac->id);
+                }
+                $grouped[$key]['amount'] += $net;
             }
         }
         return $this->finalizeGrouped($grouped, false);
