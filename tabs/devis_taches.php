@@ -7,9 +7,10 @@ if (!$res) die("Include of main fails");
 
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/project.lib.php';
+require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
 require_once dol_buildpath('/analysechantier/class/analysechantier.class.php', 0);
 
-if (!$user->hasRight('analysechantier', 'menu', 'read')) {
+if (!$user->hasRight('projet', 'lire')) {
     accessforbidden();
 }
 
@@ -18,7 +19,7 @@ $langs->loadLangs(array("projects", "propal", "companies", "analysechantier@anal
 $id        = GETPOSTINT('id');
 $ref       = GETPOST('ref', 'alpha');
 $action    = GETPOST('action', 'aZ09');
-$can_write = $user->hasRight('analysechantier', 'menu', 'write');
+$can_write = ($user->admin || $user->hasRight('projet', 'creer'));
 
 $object = new Project($db);
 if ($id > 0 || !empty($ref)) {
@@ -32,6 +33,43 @@ if (empty($object->id)) {
 $analyse = new AnalyseChantier($db);
 $form    = new Form($db);
 
+if ($action === 'create_task' && $can_write) {
+    $task_label = trim(GETPOST('new_task_label', 'alphanohtml'));
+    $task_ref   = trim(GETPOST('new_task_ref', 'alpha'));
+    $date_start = dol_mktime(0, 0, 0, GETPOSTINT('task_startmonth'), GETPOSTINT('task_startday'), GETPOSTINT('task_startyear'));
+    $date_end   = dol_mktime(23, 59, 59, GETPOSTINT('task_endmonth'), GETPOSTINT('task_endday'), GETPOSTINT('task_endyear'));
+
+    if ($task_label !== '') {
+        $newtask = new Task($db);
+        if ($task_ref === '') {
+            $defaultref = '';
+            $objref     = getDolGlobalString('PROJECT_TASK_ADDON', 'mod_task_simple');
+            if ($objref !== '' && is_readable(DOL_DOCUMENT_ROOT.'/core/modules/project/task/'.$objref.'.php')) {
+                require_once DOL_DOCUMENT_ROOT.'/core/modules/project/task/'.$objref.'.php';
+                $modTask = new $objref();
+                if (is_object($modTask)) {
+                    $defaultref = $modTask->getNextValue($object->thirdparty, $newtask);
+                }
+            }
+            $task_ref = ($defaultref !== '' && (int) $defaultref >= 0) ? $defaultref : ('TK'.dol_print_date(dol_now(), '%y%m%d%H%M%S'));
+        }
+        $newtask->fk_project = (int) $object->id;
+        $newtask->ref        = $task_ref;
+        $newtask->label      = $task_label;
+        $newtask->date_start = $date_start ?: null;
+        $newtask->date_end   = $date_end ?: null;
+        $newtask->fk_statut  = 1;
+
+        if ($newtask->create($user) > 0) {
+            setEventMessages($langs->trans('TaskCreatedSuccess', $newtask->ref.' - '.$newtask->label), null, 'mesgs');
+        } else {
+            setEventMessages($newtask->error, $newtask->errors, 'errors');
+        }
+    }
+    header("Location: ".$_SERVER['PHP_SELF']."?id=".$object->id);
+    exit;
+}
+
 if ($action === 'save_links' && $can_write) {
     $links   = GETPOST('linktask', 'array');
     $updated = $analyse->saveExtrafieldLinks('propaldet', $links, true);
@@ -40,7 +78,7 @@ if ($action === 'save_links' && $can_write) {
     exit;
 }
 
-$arrayofjs = array('/analysechantier/js/devis_tache.js');
+$arrayofjs = array('/custom/analysechantier/js/devis_tache.js');
 llxHeader('', $langs->trans('TabDevisTaches').' - '.$object->ref, '', '', 0, 0, $arrayofjs);
 
 $head = project_prepare_head($object);
@@ -56,20 +94,24 @@ $tasks_options = $analyse->getProjectTasksOptions($object->id, $langs->trans('Se
 $propals       = $analyse->getPropalLinesByProject($object->id);
 
 print load_fiche_titre($langs->trans('DevisTachesTitle'), '', 'propal');
-
 if (empty($propals)) {
     print '<div class="opacitymedium">'.$langs->trans('NoQuoteForProjectTier').'</div>';
 } else {
-    print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'?id='.$object->id.'">';
+    print '<form id="ac-save-links-form" method="POST" action="'.$_SERVER['PHP_SELF'].'?id='.$object->id.'" style="padding-bottom:54px;">';
     print '<input type="hidden" name="token" value="'.newToken().'">';
     print '<input type="hidden" name="action" value="save_links">';
 
     $first_block = true;
+
     foreach ($propals as $pid => $prop) {
-        $margin_top  = $first_block ? '4px' : '18px';
+        $margin_top  = $first_block ? '4px' : '22px';
         $first_block = false;
 
-        print '<div style="margin-top:'.$margin_top.'; margin-bottom:6px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">';
+        print '<div class="ac-quote-wrapper" data-propal-id="'.$pid.'" style="margin-top:'.$margin_top.';">';
+
+        // Bandeau complet du devis (En-tête devis + Affectation globale + Titres colonnes) sticky en entier
+        print '<div class="ac-quote-sticky-head" data-propal-id="'.$pid.'" style="background:#ffffff; border-bottom:1px solid #ccc; padding-top:6px;">';
+        print '<div style="margin-bottom:6px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">';
         print '<div>';
         print '<a href="'.DOL_URL_ROOT.'/comm/propal/card.php?id='.$pid.'" target="_blank"><strong>'.dol_escape_htmltag($prop['ref']).'</strong></a>';
         if (!empty($prop['ref_client'])) {
@@ -89,30 +131,39 @@ if (empty($propals)) {
         }
         print '</div>';
 
-        print '<div>';
-        print '<table class="noborder centpercent ac-propal-table" data-propal-id="'.$pid.'" style="margin-bottom:0; width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0;">';
+        print '<table class="noborder centpercent ac-propal-head-table" style="margin-bottom:0; width:100%; table-layout:fixed;">';
         print '<colgroup>';
-        print '<col style="width:auto;">';
-        print '<col style="width:70px;">';
-        print '<col style="width:95px;">';
-        print '<col style="width:105px;">';
-        print '<col style="width:270px;">';
+        print '<col style="width:46%;">';
+        print '<col style="width:7%;">';
+        print '<col style="width:10%;">';
+        print '<col style="width:11%;">';
+        print '<col style="width:26%;">';
         print '</colgroup>';
-        print '<thead style="position:sticky; top:48px; z-index:10; background-color:#f4f5f7; box-shadow:0 1px 2px rgba(0,0,0,0.08);">';
-        print '<tr class="liste_titre">';
-        print '<th style="background-color:#f4f5f7;">'.$langs->trans('DescriptionSection').'</th>';
-        print '<th class="right" style="background-color:#f4f5f7;">'.$langs->trans('Qty').'</th>';
-        print '<th class="right" style="background-color:#f4f5f7;">'.$langs->trans('UnitPriceHT').'</th>';
-        print '<th class="right" style="background-color:#f4f5f7;">'.$langs->trans('TotalHT').'</th>';
-        print '<th style="background-color:#f4f5f7;">'.$langs->trans('TargetProjectTask').'</th>';
-        print '</tr>';
-        print '</thead><tbody>';
+        print '<thead><tr class="liste_titre">';
+        print '<th>'.$langs->trans('DescriptionSection').'</th>';
+        print '<th class="right">'.$langs->trans('Qty').'</th>';
+        print '<th class="right">'.$langs->trans('UnitPriceHT').'</th>';
+        print '<th class="right">'.$langs->trans('TotalHT').'</th>';
+        print '<th>'.$langs->trans('TargetProjectTask').'</th>';
+        print '</tr></thead></table>';
+        print '</div>';
+
+        // Corps du tableau du devis
+        print '<table class="noborder centpercent ac-propal-table" data-propal-id="'.$pid.'" style="margin-bottom:0; width:100%; table-layout:fixed;">';
+        print '<colgroup>';
+        print '<col style="width:46%;">';
+        print '<col style="width:7%;">';
+        print '<col style="width:10%;">';
+        print '<col style="width:11%;">';
+        print '<col style="width:26%;">';
+        print '</colgroup>';
+        print '<tbody>';
 
         $current_section_id = 0;
         foreach ($prop['lines'] as $l) {
             $lid         = (int) $l['propaldet_id'];
             $lvl         = min(5, max(0, (int) ($l['level'] ?? 0)));
-            $indent_px   = $lvl * 16;
+            $indent_px   = $lvl * 14;
             $is_title    = !empty($l['is_title']);
             $is_subtotal = !empty($l['is_subtotal']);
             $is_text     = !empty($l['is_text']);
@@ -120,22 +171,22 @@ if (empty($propals)) {
 
             if ($is_title) {
                 $current_section_id = $lid;
-                $bg_color = ($lvl === 0) ? '#e8eef5' : '#f2f5f9';
-                print '<tr class="oddeven" style="background-color:'.$bg_color.'; font-weight:bold;">';
-                print '<td colspan="4" style="padding-left:'.(8 + $indent_px).'px; white-space:normal; word-break:break-word;">'.dol_htmlentitiesbr($l['title_text']).'</td>';
-                print '<td>';
+                $bg_color = ($lvl === 0) ? '#dbe6f2' : '#eef3f9';
+                print '<tr class="ac-section-title-row" data-section-id="'.$lid.'" data-section-level="'.$lvl.'" style="font-weight:bold;">';
+                print '<td colspan="4" style="background-color:'.$bg_color.' !important; padding-left:'.(8 + $indent_px).'px; white-space:normal; word-break:break-word;">'.dol_htmlentitiesbr($l['title_text']).'</td>';
+                print '<td style="background-color:'.$bg_color.' !important;">';
                 if ($can_write) {
-                    print $form->selectarray('bulk_sec_'.$lid, $tasks_options, 0, 0, 0, 0, 'data-section-id="'.$lid.'" data-section-level="'.$lvl.'" style="width:100%; max-width:255px;"', 0, 0, 0, '', 'flat ac-bulk-section-select');
+                    print $form->selectarray('bulk_sec_'.$lid, $tasks_options, 0, 0, 0, 0, 'data-section-id="'.$lid.'" data-section-level="'.$lvl.'"', 0, 0, 0, '', 'flat widthcentpercentminusx ac-bulk-section-select');
                 }
                 print '</td></tr>';
                 continue;
             }
 
             if ($is_subtotal) {
-                print '<tr class="oddeven" style="background-color:#f9f9f9; font-style:italic; color:#555;">';
-                print '<td colspan="3" style="padding-left:'.(8 + $indent_px).'px; white-space:normal; word-break:break-word;">'.dol_htmlentitiesbr($l['title_text']).'</td>';
-                print '<td class="right nowraponall"><strong>'.price($l['total_ht']).' €</strong></td>';
-                print '<td></td>';
+                print '<tr style="font-style:italic; color:#444;">';
+                print '<td colspan="3" style="background-color:#f4f4f4 !important; padding-left:'.(8 + $indent_px).'px; white-space:normal; word-break:break-word;">'.dol_htmlentitiesbr($l['title_text']).'</td>';
+                print '<td class="right nowraponall" style="background-color:#f4f4f4 !important;"><strong>'.price($l['total_ht']).' €</strong></td>';
+                print '<td style="background-color:#f4f4f4 !important;"></td>';
                 print '</tr>';
                 continue;
             }
@@ -162,7 +213,7 @@ if (empty($propals)) {
             print '<td class="right nowraponall"><strong>'.price($l['total_ht']).' €</strong></td>';
             print '<td>';
             if ($can_write) {
-                print $form->selectarray('linktask['.$lid.']', $tasks_options, (int) $l['current_linktask'], 0, 0, 0, 'style="width:100%; max-width:255px;"', 0, 0, 0, '', 'flat ac-line-task-select');
+                print $form->selectarray('linktask['.$lid.']', $tasks_options, (int) $l['current_linktask'], 0, 0, 0, '', 0, 0, 0, '', 'flat widthcentpercentminusx ac-line-task-select');
             } else {
                 print dol_escape_htmltag($tasks_options[(int) $l['current_linktask']] ?? '-');
             }
@@ -171,10 +222,60 @@ if (empty($propals)) {
         print '</tbody></table></div>';
     }
 
-    if ($can_write) {
-        print '<div class="center" style="margin-top:14px;"><input type="submit" class="button button-save" value="'.dol_escape_htmltag($langs->trans('SaveLinksButton')).'"></div>';
-    }
     print '</form>';
+}
+
+if ($can_write) {
+    $def_start = dol_now();
+    $def_end   = dol_time_plus_duree($def_start, 1, 'm');
+
+    // Barre flottante fixe en bas à droite : bouton rouge "Créer une tâche" à gauche + bouton "Enregistrer" à droite
+    print '<div style="position:fixed; bottom:14px; right:18px; z-index:200; display:flex; align-items:center; gap:10px;">';
+    print '<button type="button" id="ac-toggle-quicktask-btn" class="button" style="background:#b30000 !important; border-color:#8f0000 !important; color:#ffffff !important; box-shadow:0 3px 10px rgba(0,0,0,0.22); border-radius:20px; padding:8px 16px;">';
+    print '<span class="fas fa-plus-circle paddingright"></span>'.$langs->trans('QuickCreateTaskTitle');
+    print '</button>';
+    if (!empty($propals)) {
+        print '<button type="submit" form="ac-save-links-form" class="button button-save" style="background:#b30000 !important; border-color:#8f0000 !important; color:#ffffff !important; box-shadow:0 3px 10px rgba(0,0,0,0.22); border-radius:20px; padding:8px 18px;">';
+        print '<span class="fas fa-save paddingright"></span>'.dol_escape_htmltag($langs->trans('SaveLinksButton'));
+        print '</button>';
+    }
+    print '</div>';
+
+    // Panneau flottant de création rapide de tâche (au-dessus de la barre d'actions)
+    print '<div id="ac-quicktask-drawer" style="display:none; position:fixed; bottom:58px; right:18px; z-index:201; width:380px; max-width:92vw; background:#ffffff; border:1px solid #c5cdd6; border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,0.22); padding:14px;">';
+    print '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #eee; padding-bottom:6px;">';
+    print '<strong><span class="fas fa-plus-circle paddingright"></span>'.$langs->trans('QuickCreateTaskTitle').'</strong>';
+    print '<button type="button" id="ac-close-quicktask-btn" style="background:none; border:none; font-size:18px; line-height:1; cursor:pointer; color:#666;">&times;</button>';
+    print '</div>';
+
+    print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'?id='.$object->id.'">';
+    print '<input type="hidden" name="token" value="'.newToken().'">';
+    print '<input type="hidden" name="action" value="create_task">';
+
+    print '<div style="margin-bottom:8px;">';
+    print '<input type="text" name="new_task_ref" class="flat" style="width:100%; box-sizing:border-box;" placeholder="'.dol_escape_htmltag($langs->trans('NewTaskRefOptional')).'">';
+    print '</div>';
+
+    print '<div style="margin-bottom:10px;">';
+    print '<input type="text" name="new_task_label" class="flat" style="width:100%; box-sizing:border-box;" required placeholder="'.dol_escape_htmltag($langs->trans('NewTaskLabelPlaceholder')).'">';
+    print '</div>';
+
+    print '<div style="margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:6px;">';
+    print '<span class="small opacitymedium">'.$langs->trans('DateStart').' :</span>';
+    print '<div>'.$form->selectDate($def_start, 'task_start', 0, 0, 1, '', 1, 1).'</div>';
+    print '</div>';
+
+    print '<div style="margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:6px;">';
+    print '<span class="small opacitymedium">'.$langs->trans('DateEnd').' :</span>';
+    print '<div>'.$form->selectDate($def_end, 'task_end', 0, 0, 1, '', 1, 1).'</div>';
+    print '</div>';
+
+    print '<div class="right">';
+    print '<input type="submit" class="button small" style="background:#b30000 !important; border-color:#8f0000 !important; color:#ffffff !important;" value="'.dol_escape_htmltag($langs->trans('CreateTaskButton')).'">';
+    print '</div>';
+
+    print '</form>';
+    print '</div>';
 }
 
 llxFooter();

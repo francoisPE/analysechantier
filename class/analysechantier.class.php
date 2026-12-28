@@ -178,7 +178,9 @@ class AnalyseChantier
         $raw_tasks   = $task_static->getTasksArray(null, null, $project_id);
         if (is_array($raw_tasks)) {
             foreach ($raw_tasks as $t) {
-                $options[(int) $t->id] = trim($t->ref.' - '.$t->label);
+                $tref   = trim((string) $t->ref);
+                $tlabel = trim((string) $t->label);
+                $options[(int) $t->id] = ($tref !== '' && $tref !== $tlabel) ? ($tref.' - '.$tlabel) : $tlabel;
             }
         }
         return $options;

@@ -176,3 +176,34 @@ ColTabFacOtherTier = Depuis FAC autre tiers
 DevisTachesTitle = Ventilation des lignes de devis par tâche
 DescriptionSection = Description / Section
 AssignWholeQuote = Tâche pour tout le devis
+
+DescriptionSection = Description / Section
+TargetProjectTask = Tâche cible du projet
+SelectTaskPlaceholder = -- Sélectionner une tâche --
+
+
+DevisTachesTitle = Ventilation des lignes de devis par tâche
+QuickCreateTaskTitle = Créer une tâche à la volée
+NewTaskRefOptional = Réf. tâche (auto si vide)
+NewTaskLabelPlaceholder = Libellé de la nouvelle tâche...
+CreateTaskButton = Créer la tâche
+TaskCreatedSuccess = Tâche créée : %s
+AssignWholeQuote = Tâche pour tout le devis
+DescriptionSection = Description / Section
+TargetProjectTask = Tâche cible du projet
+SelectTaskPlaceholder = -- Sélectionner une tâche --
+
+AssignWholeInvoice = Tâche pour toute la facture
+AllSuppliers = -- Tous les fournisseurs --
+ResetFilter = Réinitialiser
+AssignWholeInvoice = Tâche pour toute la facture
+
+MenuServicesSt = Services sous-traitance
+ServicesStPageTitle = Paramétrage des services de sous-traitance
+ServicesStHelp = Cochez les services correspondant à de la sous-traitance afin qu'ils apparaissent dans les listes de choix sur les devis et factures clients.
+SoustraitanceStatusCol = Sous-traitance
+OnlySoustraitanceYes = Sous-traitance uniquement
+OnlySoustraitanceNo = Hors sous-traitance uniquement
+RefOrLabel = Référence ou libellé...
+NoServiceFound = Aucun service trouvé.
+ServicesStSavedCount = %s service(s) mis à jour.
