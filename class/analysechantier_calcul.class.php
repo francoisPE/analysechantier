@@ -183,7 +183,7 @@ class AnalyseChantierCalcul
     /** @return array<int, array{ym: string, ref: string, id: int, wec_fae: float, prorata: float}> */
     public function computeProjectSituationDeltas(Project $proj): array
     {
-        $rows = array();
+        $rows    = array();
         $fac_ids = $proj->get_element_list('facture', 'facture');
         if (!is_array($fac_ids)) {
             return $rows;
@@ -201,11 +201,12 @@ class AnalyseChantierCalcul
         uasort($situations, static fn(Facture $a, Facture $b): int => ($a->date <=> $b->date) ?: ($a->id <=> $b->id));
 
         $prev_wec_by_cycle = array();
+
         foreach ($situations as $fac) {
             $cycle = !empty($fac->situation_cycle_ref) ? (string) $fac->situation_cycle_ref : 'CYCLE_'.$fac->id;
             $fac->fetch_lines();
 
-            $cumul_marche_av = 0.0;
+            $cumul_marche_av  = 0.0;
             $cumul_marche_tot = 0.0;
             if (is_array($fac->lines)) {
                 foreach ($fac->lines as $l) {
@@ -227,8 +228,8 @@ class AnalyseChantierCalcul
             $delta_wec  = round($cur_wec - $prev_wec, 2);
             $prev_wec_by_cycle[$cycle] = $cur_wec;
 
-            $prorata_pct = (float) ($fac->prorata_discount ?? 0.0);
-            $prorata_val = ($prorata_pct > 0.0) ? -round(((float) $fac->total_ht) * $prorata_pct / 100.0, 2) : 0.0;
+            // prorata_discount est directement le montant exact de la facture courante
+            $prorata_val = -round((float) ($fac->prorata_discount ?? 0.0), 2);
 
             if (abs($delta_wec) >= 0.005 || abs($prorata_val) >= 0.005) {
                 $rows[] = array(
