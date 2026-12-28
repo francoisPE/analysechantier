@@ -88,10 +88,11 @@ class modAnalyseChantier extends DolibarrModules
         $r++;
 
         // Onglets ajoutés dans la Fiche Projet
+        // 1. Remplacer le bloc $this->tabs par :
         $this->tabs = array(
             'project:+chantier_recap:RecapChantier:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/chantier_recap.php?id=__ID__',
             'project:+liens_marche:LiensDevisOsFac:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/liens_marche.php?id=__ID__',
-            'project:+devis_taches:DevisEtTaches:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/devis_taches.php?id=__ID__',
+            'project:+devis_tache_st:TabDevisTachesSt:analysechantier@analysechantier:$user->hasRight("projet", "lire"):/analysechantier/tabs/devis_tache_st.php?id=__ID__',
             'project:+faf_taches:AchatsEtTaches:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/faf_taches.php?id=__ID__',
         );
 
@@ -171,6 +172,23 @@ class modAnalyseChantier extends DolibarrModules
             'user'      => 2,
         );
         $r++;
+
+        //sstraitance
+        $this->menu[$r++] = array(
+            'fk_menu'  => 'fk_mainmenu=analysechantier',
+            'type'     => 'left',
+            'titre'    => 'MenuServicesSt',
+            'mainmenu' => 'analysechantier',
+            'leftmenu' => 'analysechantier_services_st',
+            'url'      => '/analysechantier/tabs/services_st.php',
+            'langs'    => 'analysechantier@analysechantier',
+            'position' => 150,
+            'enabled'  => 'isModEnabled("analysechantier") && isModEnabled("service")',
+            'perms'    => '$user->hasRight("analysechantier", "menu", "read")',
+            'target'   => '',
+            'user'     => 2,
+        );
+        $r++;
     }
 
     public function init($options = '')
@@ -197,6 +215,57 @@ class modAnalyseChantier extends DolibarrModules
                 0,
                 '',
                 0,
+                '',
+                '',
+                $conf->entity,
+                'analysechantier@analysechantier',
+                '1'
+            );
+        }
+
+        // 1. Extrafield booléen "soustraitance" sur les produits (product)
+        $extrafields->addExtraField(
+            'soustraitance',
+            'Produit de sous-traitance',
+            'boolean',
+            100,
+            '',
+            'product',
+            0,
+            0,
+            '',
+            '',
+            1,
+            '',
+            1,
+            '',
+            '',
+            $conf->entity,
+            'analysechantier@analysechantier',
+            '1'
+        );
+
+        $sellist_params = array(
+            'options' => array(
+                'product as prod LEFT JOIN '.MAIN_DB_PREFIX.'product_extrafields as pe ON pe.fk_object = prod.rowid:ref|label:prod.rowid::(pe.soustraitance:=:1)' => null,
+            ),
+        );
+
+        foreach (array('propaldet', 'facturedet') as $elementtype) {
+            $extrafields->addExtraField(
+                'linksoustraitance',
+                'Sous Traitance =',
+                'sellist',
+                105,
+                '',
+                $elementtype,
+                0,
+                0,
+                '',
+                $sellist_params,
+                1,
+                '',
+                1,
                 '',
                 '',
                 $conf->entity,
@@ -263,8 +332,15 @@ class modAnalyseChantier extends DolibarrModules
         $dirty = $p."an_cache_dirty";
         $triggers = array(
             // Factures clients
-            'trg_an_fac_ai' => "CREATE TRIGGER trg_an_fac_ai AFTER INSERT ON ".$p."facture FOR EACH ROW BEGIN IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; END",
-            'trg_an_fac_au' => "CREATE TRIGGER trg_an_fac_au AFTER UPDATE ON ".$p."facture FOR EACH ROW BEGIN IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; END",
+            'trg_an_fac_ai' => "CREATE TRIGGER trg_an_fac_ai AFTER INSERT ON ".$p."facture FOR EACH ROW BEGIN "
+                ."IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; "
+                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT pr.fk_projet FROM ".$p."element_element ee INNER JOIN ".$p."propal pr ON pr.rowid = ee.fk_source WHERE ee.sourcetype = 'propal' AND ee.targettype = 'facture' AND ee.fk_target = NEW.rowid AND COALESCE(pr.fk_projet, 0) > 0; "
+                ."END",
+            'trg_an_fac_au' => "CREATE TRIGGER trg_an_fac_au AFTER UPDATE ON ".$p."facture FOR EACH ROW BEGIN "
+                ."IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; "
+                ."IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; "
+                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT pr.fk_projet FROM ".$p."element_element ee INNER JOIN ".$p."propal pr ON pr.rowid = ee.fk_source WHERE ee.sourcetype = 'propal' AND ee.targettype = 'facture' AND ee.fk_target = NEW.rowid AND COALESCE(pr.fk_projet, 0) > 0; "
+                ."END",
             'trg_an_fac_ad' => "CREATE TRIGGER trg_an_fac_ad AFTER DELETE ON ".$p."facture FOR EACH ROW BEGIN IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; END",
 
             // Lignes et extrafields factures clients
@@ -275,8 +351,15 @@ class modAnalyseChantier extends DolibarrModules
             'trg_an_facdet_ext_au' => "CREATE TRIGGER trg_an_facdet_ext_au AFTER UPDATE ON ".$p."facturedet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT f.fk_projet FROM ".$p."facturedet fd INNER JOIN ".$p."facture f ON f.rowid = fd.fk_facture WHERE fd.rowid = NEW.fk_object AND COALESCE(f.fk_projet, 0) > 0; END",
             'trg_an_facdet_ext_ad' => "CREATE TRIGGER trg_an_facdet_ext_ad AFTER DELETE ON ".$p."facturedet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT f.fk_projet FROM ".$p."facturedet fd INNER JOIN ".$p."facture f ON f.rowid = fd.fk_facture WHERE fd.rowid = OLD.fk_object AND COALESCE(f.fk_projet, 0) > 0; END",
             // Factures fournisseurs
-            'trg_an_faf_ai' => "CREATE TRIGGER trg_an_faf_ai AFTER INSERT ON ".$p."facture_fourn FOR EACH ROW BEGIN IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; END",
-            'trg_an_faf_au' => "CREATE TRIGGER trg_an_faf_au AFTER UPDATE ON ".$p."facture_fourn FOR EACH ROW BEGIN IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; END",
+            'trg_an_faf_ai' => "CREATE TRIGGER trg_an_faf_ai AFTER INSERT ON ".$p."facture_fourn FOR EACH ROW BEGIN "
+                ."IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; "
+                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT cf.fk_projet FROM ".$p."element_element ee INNER JOIN ".$p."commande_fournisseur cf ON cf.rowid = ee.fk_source WHERE ee.sourcetype = 'order_supplier' AND ee.targettype = 'invoice_supplier' AND ee.fk_target = NEW.rowid AND COALESCE(cf.fk_projet, 0) > 0; "
+                ."END",
+            'trg_an_faf_au' => "CREATE TRIGGER trg_an_faf_au AFTER UPDATE ON ".$p."facture_fourn FOR EACH ROW BEGIN "
+                ."IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; "
+                ."IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; "
+                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT cf.fk_projet FROM ".$p."element_element ee INNER JOIN ".$p."commande_fournisseur cf ON cf.rowid = ee.fk_source WHERE ee.sourcetype = 'order_supplier' AND ee.targettype = 'invoice_supplier' AND ee.fk_target = NEW.rowid AND COALESCE(cf.fk_projet, 0) > 0; "
+                ."END",
             'trg_an_faf_ad' => "CREATE TRIGGER trg_an_faf_ad AFTER DELETE ON ".$p."facture_fourn FOR EACH ROW BEGIN IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; END",
 
             // Lignes et extrafields factures fournisseurs

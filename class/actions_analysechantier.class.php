@@ -44,7 +44,7 @@ class ActionsAnalyseChantier
                 // 2. Compteur lignes d'achats fournisseurs orphelines sur ce projet (via vue unique)
                 $nb_faf  = 0;
                 $sql_faf = "SELECT COUNT(fafdet) AS nb ";
-                $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task ";
+                $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task ";
                 $sql_faf .= "WHERE projet = ".$project_id." ";
                 $sql_faf .= "AND statut_lien = 'ORPHELIN' ";
                 $sql_faf .= "AND entity = ".$ent;
@@ -59,7 +59,7 @@ class ActionsAnalyseChantier
                     if (!isset($tab_item[2])) {
                         continue;
                     }
-                    if ($tab_item[2] === 'devis_taches' && $nb_dev > 0) {
+                    if ($tab_item[2] === 'devis_tache_st' && $nb_dev > 0) {
                         $parameters['head'][$k][1] .= ' <span class="badge marginleftonlyshort">'.$nb_dev.'</span>';
                     }
                     if ($tab_item[2] === 'faf_taches' && $nb_faf > 0) {

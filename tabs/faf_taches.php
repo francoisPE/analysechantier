@@ -99,11 +99,8 @@ $tasks_options = $analyse->getProjectTasksOptions($object->id, $langs->trans('Se
 unset($tasks_options[-1]);
 
 $raw_lines         = $analyse->getFafLinesByProject($object->id);
-unset($suppliers_options[0]);
-asort($suppliers_options);
-$suppliers_options = array(0 => $langs->trans('AllSuppliers')) + $suppliers_options;
+$suppliers_options = array();
 $invoices          = array();
-
 foreach ($raw_lines as $l) {
     $fid = (int) $l->faf_id;
     if (!isset($invoices[$fid])) {
@@ -138,6 +135,7 @@ foreach ($raw_lines as $l) {
 }
 
 asort($suppliers_options);
+$suppliers_options = array(0 => $langs->trans('AllSuppliers')) + $suppliers_options;
 
 if ($socid_filter > 0) {
     $invoices = array_filter($invoices, static fn(array $inv): bool => ((int) $inv['soc_id']) === $socid_filter);

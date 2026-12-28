@@ -130,7 +130,8 @@ class AnalyseChantierDispatch
         $sql .= "pd.rowid AS propaldet_id, pd.fk_product, pd.rang, pd.product_type, pd.special_code, ";
         $sql .= "pd.label AS line_label, pd.description, pd.qty, pd.subprice, pd.total_ht, ";
         $sql .= "prod.ref AS prod_ref, prod.label AS prod_label, ";
-        $sql .= "COALESCE(pde.linktask, 0) AS current_linktask ";
+        $sql .= "COALESCE(pde.linktask, 0) AS current_linktask, ";
+        $sql .= "COALESCE(pde.linksoustraitance, 0) AS current_linksoustraitance ";
         $sql .= "FROM ".MAIN_DB_PREFIX."propal p ";
         $sql .= "INNER JOIN ".MAIN_DB_PREFIX."propaldet pd ON pd.fk_propal = p.rowid ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."propaldet_extrafields pde ON pde.fk_object = pd.rowid ";
@@ -215,7 +216,8 @@ class AnalyseChantierDispatch
                 'qty'              => $qty_val,
                 'subprice'         => $pu_val,
                 'total_ht'         => $tot_val,
-                'current_linktask' => (int) $obj->current_linktask,
+                'current_linktask'          => (int) $obj->current_linktask,
+                'current_linksoustraitance' => (int) $obj->current_linksoustraitance,
             );
         }
 
@@ -439,6 +441,60 @@ class AnalyseChantierDispatch
             return true;
         }
         return false;
+    }
+    /** @return array<int, string> */
+    public function getSoustraitanceProductsOptions(string $empty_label = '-- Aucun --'): array
+    {
+        $options = array(0 => $empty_label);
+        $sql  = "SELECT p.rowid, p.ref, p.label ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."product p ";
+        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."product_extrafields pe ON pe.fk_object = p.rowid ";
+        $sql .= "WHERE pe.soustraitance = 1 AND p.entity IN (".getEntity('product').") ";
+        $sql .= "ORDER BY p.ref ASC, p.label ASC";
+        $res = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $options[(int) $obj->rowid] = trim($obj->ref.' - '.$obj->label, ' -');
+            }
+        }
+        return $options;
+    }
+
+    public function saveExtrafieldColumn(string $table_base, string $field_name, array $values, bool $allow_negative = true): int
+    {
+        $allowed_tables = array('propaldet', 'facturedet', 'facture_fourn_det');
+        $allowed_fields = array('linktask', 'linksoustraitance');
+        if (!in_array($table_base, $allowed_tables, true) || !in_array($field_name, $allowed_fields, true)) {
+            return 0;
+        }
+
+        $ext_table = MAIN_DB_PREFIX.$table_base.'_extrafields';
+        $updated   = 0;
+
+        foreach ($values as $line_id => $raw_val) {
+            $lid = (int) $line_id;
+            $val = (int) $raw_val;
+            if ($lid <= 0) {
+                continue;
+            }
+            if (!$allow_negative && $val < 0) {
+                $val = 0;
+            }
+
+            $res_chk = $this->db->query("SELECT rowid FROM ".$ext_table." WHERE fk_object = ".$lid);
+            if ($res_chk && $this->db->num_rows($res_chk) > 0) {
+                $sql = "UPDATE ".$ext_table." SET ".$field_name." = ".($val !== 0 ? $val : "NULL")." WHERE fk_object = ".$lid;
+            } else {
+                if ($val === 0) {
+                    continue;
+                }
+                $sql = "INSERT INTO ".$ext_table." (fk_object, ".$field_name.") VALUES (".$lid.", ".$val.")";
+            }
+            if ($this->db->query($sql)) {
+                $updated++;
+            }
+        }
+        return $updated;
     }
 }
 

@@ -110,8 +110,7 @@ class AnalyseChantierCategorie
         if (!isset($this->facViewCache[$projet_id])) {
             $this->facViewCache[$projet_id] = array();
             $sql  = "SELECT fac, fac_ref, facdet, fac_type, mois, account_number, is_same_tier, statut_lien, task, wec_fae, total_ht ";
-            $sql .= "FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);
-            $res  = $this->db->query($sql);
+            $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);            $res  = $this->db->query($sql);
             if ($res) {
                 while ($obj = $this->db->fetch_object($res)) {
                     $this->facViewCache[$projet_id][(string) $obj->mois][] = $obj;
@@ -127,8 +126,7 @@ class AnalyseChantierCategorie
         global $conf;
         if (!isset($this->fafViewCache[$projet_id])) {
             $this->fafViewCache[$projet_id] = array();
-            $sql  = "SELECT faf, faf_ref, prod_id, mois, account_number, statut_lien, task, total_ht ";
-            $sql .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);
+            $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);            $sql .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);
             $res  = $this->db->query($sql);
             if ($res) {
                 while ($obj = $this->db->fetch_object($res)) {

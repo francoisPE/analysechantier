@@ -107,7 +107,7 @@ print '<div id="ac-links-status-bar" class="opacitymedium" style="margin-bottom:
 print '<template id="ac-tpl-icon-linked">'.$icon_linked.'</template>';
 print '<template id="ac-tpl-icon-unlinked">'.$icon_unlinked.'</template>';
 
-print '<div id="ac-links-wrapper"';
+print '<div id="ac-links-wrapper" data-ajax-url="'.$ajax_url.'" data-token="'.newToken().'" ...>';
 print ' data-ajax-url="'.dol_escape_htmltag($ajax_url).'"';
 print ' data-msg-added="'.dol_escape_htmltag($langs->trans('LinkAddedMsg')).'"';
 print ' data-msg-removed="'.dol_escape_htmltag($langs->trans('LinkRemovedMsg')).'"';

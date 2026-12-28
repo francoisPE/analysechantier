@@ -207,3 +207,16 @@ OnlySoustraitanceNo = Hors sous-traitance uniquement
 RefOrLabel = Référence ou libellé...
 NoServiceFound = Aucun service trouvé.
 ServicesStSavedCount = %s service(s) mis à jour.
+
+# Correctifs clés manquantes
+TabDevisTachesSt = Devis, Tâches & ST
+DevisTachesStTitle = Ventilation des lignes de devis par tâche et sous-traitance
+NoQuoteForProjectTier = Aucun devis rattaché au tiers de ce chantier.
+SelectStProductPlaceholder = -- Aucun service ST --
+AssignWholeQuoteSt = Service ST pour tout le devis
+TargetSoustraitanceCol = Sous-traitance associée
+LinksSavedCount = %s liaison(s) enregistrée(s).
+SaveLinksButton = Enregistrer les liaisons
+FilterShowAllLines = -- Toutes les lignes --
+FilterOnlyNotAffected = Non affectées uniquement
+MarketInvoicesDetail = Détail Factures (qty × subprice × (1 - remise%))

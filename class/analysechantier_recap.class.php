@@ -92,8 +92,7 @@ class AnalyseChantierRecap
         $faf_products = array();
         $active_ym    = array();
         // 1. Collecte des couples (projet, mois) actifs et alertes orphelines sur la fenêtre glissante
-        $sql_fac  = "SELECT projet, projet_ref, projet_titre, mois, is_same_tier, statut_lien FROM ".MAIN_DB_PREFIX."an_facdet_task ";
-        $sql_fac .= "WHERE mois IN (".$in_months.") AND entity = ".$ent;
+        $sql_fac  = "SELECT projet, projet_ref, projet_titre, mois, is_same_tier, statut_lien FROM ".MAIN_DB_PREFIX."an_cache_facdet_task ";        $sql_fac .= "WHERE mois IN (".$in_months.") AND entity = ".$ent;
         if ($project_id > 0) { $sql_fac .= " AND projet = ".$project_id; }
         $res_fac = $this->db->query($sql_fac);
         if ($res_fac) {
@@ -111,7 +110,7 @@ class AnalyseChantierRecap
 
         // 2. Achats FAF par produit + détection des mois actifs achats
         $sql_faf  = "SELECT projet, projet_ref, projet_titre, mois, prod_id, prod_ref, prod_label, account_number, statut_lien, total_ht ";
-        $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE mois IN (".$in_months.") AND entity = ".$ent;
+        $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE mois IN (".$in_months.") AND entity = ".$ent;
         if ($project_id > 0) { $sql_faf .= " AND projet = ".$project_id; }
         $res_faf = $this->db->query($sql_faf);
         if ($res_faf) {

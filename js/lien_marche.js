@@ -47,11 +47,13 @@ jQuery(document).ready(function($) {
 
         $td.data('busy', true).css('opacity', '0.4');
 
+        var token = $wrapper.attr('data-token') || '';
+
         $.ajax({
             url: ajaxUrl,
             method: 'POST',
             dataType: 'json',
-            data: { doc_type: docType, doc_id: docId, cde_id: cdeId, linked: nextLink }
+            data: { token: token, doc_type: docType, doc_id: docId, cde_id: cdeId, linked: nextLink }
         }).done(function(resp) {
             if (resp && resp.success) {
                 $td.attr('data-linked', nextLink ? '1' : '0');
