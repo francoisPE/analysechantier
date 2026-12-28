@@ -1,56 +1,74 @@
 <?php
+require_once DOL_DOCUMENT_ROOT.'/core/class/commonobject.class.php';
+require_once DOL_DOCUMENT_ROOT.'/projet/class/project.class.php';
+require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
 require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
 require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.facture.class.php';
 require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
-require_once DOL_DOCUMENT_ROOT.'/projet/class/project.class.php';
-require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
+require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
 require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
 require_once DOL_DOCUMENT_ROOT.'/accountancy/class/accountingaccount.class.php';
-if (file_exists(DOL_DOCUMENT_ROOT.'/accountancy/class/bookkeeping.class.php')) { require_once DOL_DOCUMENT_ROOT.'/accountancy/class/bookkeeping.class.php'; }
 
 require_once __DIR__.'/analysechantier_debours.class.php';
-require_once __DIR__.'/analysechantier_dispatch.class.php';
 require_once __DIR__.'/analysechantier_calcul.class.php';
 require_once __DIR__.'/analysechantier_controle.class.php';
 require_once __DIR__.'/analysechantier_recap.class.php';
+require_once __DIR__.'/analysechantier_dispatch.class.php';
 
 class AnalyseChantier
 {
-    public AnalyseChantierDispatch $dispatch;
+    public DoliDB $db;
+    public AnalyseChantierDebours $debours;
     public AnalyseChantierCalcul $calcul;
     public AnalyseChantierControle $controle;
     public AnalyseChantierRecap $recap;
+    public AnalyseChantierDispatch $dispatch;
 
-    public function __construct(public DoliDB $db)
+    public function __construct(DoliDB $db)
     {
-        $this->dispatch = new AnalyseChantierDispatch($this);
+        $this->db       = $db;
+        $this->debours  = new AnalyseChantierDebours($db);
         $this->calcul   = new AnalyseChantierCalcul($this);
         $this->controle = new AnalyseChantierControle($this);
         $this->recap    = new AnalyseChantierRecap($this);
+        $this->dispatch = new AnalyseChantierDispatch($this);
     }
 
     public function getSeuilEcart(): float
     {
-        return (getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_SEUIL_ECART') : 0.01;
+        $val = getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART', '0.01');
+        return (float) price2num($val);
     }
 
-    /** @return string[] */
-    public function getAccountPrefixes(string $const_name, string $default = ''): array
+    public function getCoutHoraireMoyen(): float
     {
-        $raw = (getDolGlobalString($const_name) !== '') ? getDolGlobalString($const_name) : $default;
-        if ($raw === '') { return array(); }
-        return array_values(array_filter(array_map('trim', explode(',', $raw)), static fn(string $p): bool => $p !== ''));
+        $val = getDolGlobalString('ANALYSECHANTIER_COUTHORAIREMOYEN', '45');
+        return (float) price2num($val);
     }
 
-    /** @param string[] $patterns */
-    public function matchAccount(string $account_number, array $patterns): bool
+    public function getHeuresParJour(): float
     {
-        if (empty($patterns) || $account_number === '') { return false; }
-        foreach ($patterns as $pat) {
+        $val = (float) price2num(getDolGlobalString('ANALYSECHANTIER_HEURE_JOUR', '7'));
+        return ($val > 0.0) ? $val : 7.0;
+    }
+
+    public function matchAccountPattern(string $account_number, string $patterns_csv): bool
+    {
+        $acc = trim($account_number);
+        if ($acc === '' || trim($patterns_csv) === '') {
+            return false;
+        }
+        foreach (explode(',', $patterns_csv) as $raw_pat) {
+            $pat = trim($raw_pat);
+            if ($pat === '') {
+                continue;
+            }
             if (str_ends_with($pat, '%')) {
                 $prefix = substr($pat, 0, -1);
-                if ($prefix !== '' && str_starts_with($account_number, $prefix)) { return true; }
-            } elseif ($account_number === $pat) {
+                if ($prefix !== '' && str_starts_with($acc, $prefix)) {
+                    return true;
+                }
+            } elseif ($acc === $pat) {
                 return true;
             }
         }
@@ -78,34 +96,6 @@ class AnalyseChantier
         }
         return null;
     }
-
-    public function resolveLineAccountNumber(object $line, string $side = 'sell'): string
-    {
-        static $acc_cache  = array();
-        static $prod_cache = array();
-
-        if (!empty($line->fk_code_ventilation) && (int) $line->fk_code_ventilation > 0) {
-            $aid = (int) $line->fk_code_ventilation;
-            if (!isset($acc_cache[$aid])) {
-                $accObj = new AccountingAccount($this->db);
-                $acc_cache[$aid] = ($accObj->fetch($aid) > 0) ? (string) $accObj->account_number : '';
-            }
-            if ($acc_cache[$aid] !== '') { return $acc_cache[$aid]; }
-        }
-
-        if (!empty($line->fk_product) && (int) $line->fk_product > 0) {
-            $pid = (int) $line->fk_product;
-            if (!isset($prod_cache[$pid])) {
-                $prod = new Product($this->db);
-                $prod_cache[$pid] = ($prod->fetch($pid) > 0) ? $prod : null;
-            }
-            if ($prod_cache[$pid] !== null) {
-                $code = ($side === 'sell') ? $prod_cache[$pid]->accountancy_code_sell : $prod_cache[$pid]->accountancy_code_buy;
-                if (!empty($code)) { return (string) $code; }
-            }
-        }
-        return ($side === 'sell') ? '700000' : '600000';
-    }
     /** @return array<int, Project> */
     public function getEntityProjects(int $project_id = 0): array
     {
@@ -113,152 +103,181 @@ class AnalyseChantier
         $list = array();
         if ($project_id > 0) {
             $p = new Project($this->db);
-            if ($p->fetch($project_id) > 0) { $list[(int) $p->id] = $p; }
+            if ($p->fetch($project_id) > 0) {
+                $list[(int) $p->id] = $p;
+            }
             return $list;
         }
 
         $p_static = new Project($this->db);
         $allowed  = $p_static->getProjectsAuthorizedForUser($user, 0, 1);
-
         if (is_array($allowed)) {
             foreach (array_keys($allowed) as $pid) {
                 $pid = (int) $pid;
-                if ($pid <= 0) { continue; }
-                $p = new Project($this->db);
-                if ($p->fetch($pid) > 0) {
-                    $list[$pid] = $p;
+                if ($pid > 0) {
+                    $p = new Project($this->db);
+                    if ($p->fetch($pid) > 0) {
+                        $list[$pid] = $p;
+                    }
                 }
             }
         }
         return $list;
     }
 
+    /** @return array<int, string> */
+    public function getProjectTasksOptions(int $project_id, string $empty_label = '-- Aucune --'): array
+    {
+        global $langs;
+        $langs->load('analysechantier@analysechantier');
+        $options     = array(0 => $empty_label, -1 => 'Hors tâche (Affecté directement au projet)');
+        $task_static = new Task($this->db);
+        $raw_tasks   = $task_static->getTasksArray(null, null, $project_id);
+        if (is_array($raw_tasks)) {
+            foreach ($raw_tasks as $t) {
+                $options[(int) $t->id] = trim($t->ref.' - '.$t->label);
+            }
+        }
+        return $options;
+    }
+
+    public function resolveLineAccountNumber(object $line, string $mode = 'sell'): string
+    {
+        static $acc_cache  = array();
+        static $prod_cache = array();
+
+        $fk_vent = (int) ($line->fk_code_ventilation ?? 0);
+        if ($fk_vent > 0) {
+            if (!isset($acc_cache[$fk_vent])) {
+                $aa = new AccountingAccount($this->db);
+                $acc_cache[$fk_vent] = ($aa->fetch($fk_vent) > 0) ? (string) $aa->account_number : '';
+            }
+            if ($acc_cache[$fk_vent] !== '') {
+                return $acc_cache[$fk_vent];
+            }
+        }
+
+        $fk_prod = (int) ($line->fk_product ?? 0);
+        if ($fk_prod > 0) {
+            if (!isset($prod_cache[$fk_prod])) {
+                $prod = new Product($this->db);
+                if ($prod->fetch($fk_prod) > 0) {
+                    $prod_cache[$fk_prod] = array(
+                        'sell' => (string) $prod->accountancy_code_sell,
+                        'buy'  => (string) $prod->accountancy_code_buy,
+                    );
+                } else {
+                    $prod_cache[$fk_prod] = array('sell' => '', 'buy' => '');
+                }
+            }
+            $code = $prod_cache[$fk_prod][$mode] ?? '';
+            if ($code !== '') {
+                return $code;
+            }
+        }
+
+        return ($mode === 'buy') ? '600000' : '700000';
+    }
+
     public function getNetLineTotalHT(int $facdet_id, int $fac_type, float $raw_total_ht): float
     {
-        if ($fac_type !== Facture::TYPE_SITUATION) { return $raw_total_ht; }
-        static $cache_net = array();
-        if (isset($cache_net[$facdet_id])) { return $cache_net[$facdet_id]; }
+        if ($facdet_id <= 0) {
+            return ($fac_type === Facture::TYPE_CREDIT_NOTE && $raw_total_ht > 0.0) ? -$raw_total_ht : $raw_total_ht;
+        }
+
+        static $net_cache = array();
+        if (isset($net_cache[$facdet_id])) {
+            return $net_cache[$facdet_id];
+        }
 
         $line = new FactureLigne($this->db);
-        if ($line->fetch($facdet_id) > 0 && method_exists($line, 'get_prev_progress') && $line->situation_percent > 0) {
-            $prev_percent = (float) $line->get_prev_progress($line->fk_facture);
-            $cache_net[$facdet_id] = round(((float) $line->total_ht) * (($line->situation_percent - $prev_percent) / $line->situation_percent), 2);
-            return $cache_net[$facdet_id];
+        if ($line->fetch($facdet_id) <= 0) {
+            $val = ($fac_type === Facture::TYPE_CREDIT_NOTE && $raw_total_ht > 0.0) ? -$raw_total_ht : $raw_total_ht;
+            $net_cache[$facdet_id] = $val;
+            return $val;
         }
-        $cache_net[$facdet_id] = $raw_total_ht;
-        return $cache_net[$facdet_id];
+
+        if ($fac_type === Facture::TYPE_SITUATION) {
+            $cur_pct  = (float) ($line->situation_percent ?? 100.0);
+            $prev_pct = 0.0;
+            $prev_id  = (int) ($line->fk_prev_id ?? 0);
+            if ($prev_id > 0) {
+                $prev_line = new FactureLigne($this->db);
+                if ($prev_line->fetch($prev_id) > 0) {
+                    $prev_pct = (float) ($prev_line->situation_percent ?? 0.0);
+                }
+            }
+            $delta_pct = $cur_pct - $prev_pct;
+            $full_ht   = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
+            $val       = round($full_ht * ($delta_pct / 100.0), 2);
+            $net_cache[$facdet_id] = $val;
+            return $val;
+        }
+
+        $val = (float) $line->total_ht;
+        if ($fac_type === Facture::TYPE_CREDIT_NOTE && $val > 0.0) {
+            $val = -$val;
+        }
+        $net_cache[$facdet_id] = round($val, 2);
+        return $net_cache[$facdet_id];
     }
 
-    /** @return string[] */
-    public function buildMonthsRange(string $end_ym, int $nb_prev_months = 6, string $order = 'asc'): array
-    {
-        $nb_prev_months = max(0, min(24, $nb_prev_months));
-        if (!preg_match('/^\d{4}-\d{2}$/', $end_ym)) { $end_ym = dol_print_date(dol_now(), '%Y-%m'); }
-        $months = array();
-        [$y_end, $m_end] = explode('-', $end_ym);
-        $base_ts = dol_mktime(12, 0, 0, (int) $m_end, 1, (int) $y_end);
-        if ($order === 'desc') {
-            for ($i = 0; $i <= $nb_prev_months; $i++) { $months[] = date('Y-m', strtotime('-'.$i.' months', $base_ts)); }
-        } else {
-            for ($i = $nb_prev_months; $i >= 0; $i--) { $months[] = date('Y-m', strtotime('-'.$i.' months', $base_ts)); }
-        }
-        return $months;
-    }
-
-    /**
-     * Génère le tableau HTML récapitulatif des lots du marché avec le détail HT de chaque Devis, OS et Facture (qty * subprice)
-     */
-    /**
-     * Génère le tableau HTML récapitulatif des lots du marché avec le détail HT de chaque Devis, OS et Facture (qty * subprice)
-     */
     public function renderMarketLotsHeader(array $lots, array $totals): string
     {
         global $langs;
         $langs->load('analysechantier@analysechantier');
 
-        $formatDocList = static function (array $items): string {
-            if (empty($items)) { return '<span class="opacitymedium">-</span>'; }
-            $lines = array();
-            foreach ($items as $it) {
-                $lines[] = '<a href="'.dol_escape_htmltag($it['url']).'" target="_blank">'.dol_escape_htmltag($it['ref']).'</a> : <strong>'.price($it['amount']).' €</strong>';
-            }
-            return implode('<br>', $lines);
-        };
+        if (empty($lots)) {
+            return '<div class="opacitymedium small" style="margin-bottom:6px;">'.$langs->trans('MarketNoLot').'</div>';
+        }
 
-        $html  = '<div class="fichecenter" style="margin-bottom:8px;">';
-        $html .= '<table class="noborder centpercent" style="background:#f8f9fa; border:1px solid #d8d8d8;">';
+        $grand_tot = (float) ($totals['grand_total_ht'] ?? 0.0);
+        $cot_ded   = (float) ($totals['cotraitance_ht'] ?? 0.0);
+
+        $html  = '<div class="div-table-responsive-no-min" style="margin-bottom:8px;">';
+        $html .= '<table class="noborder centpercent" style="font-size:12px;">';
         $html .= '<tr class="liste_titre">';
-        $html .= '<th>'.$langs->trans('MarketLotCycle').' (<code>situation_cycle_ref</code>)</th>';
+        $html .= '<th>'.$langs->trans('MarketLotCycle').'</th>';
         $html .= '<th>'.$langs->trans('MarketQuotesDetail').'</th>';
         $html .= '<th>'.$langs->trans('MarketOrdersDetail').'</th>';
         $html .= '<th>'.$langs->trans('MarketInvoicesDetail').'</th>';
-        $html .= '<th class="right">'.$langs->trans('MarketQuotesTotal').'</th>';
-        $html .= '<th class="right">'.$langs->trans('MarketOrdersTotal').'</th>';
-        $html .= '<th class="right">'.$langs->trans('MarketInvoicesTotal').'</th>';
+        $html .= '<th class="right">'.$langs->trans('MarketGrandTotal').'</th>';
         $html .= '</tr>';
 
-        if (empty($lots)) {
-            $html .= '<tr class="oddeven"><td colspan="7" class="opacitymedium">'.$langs->trans('MarketNoLot').'</td></tr>';
-        } else {
-            foreach ($lots as $cycle_key => $lot) {
-                $lot_type  = $lot['lot_type'] ?? 'SITUATION';
-                $lot_label = match ($lot_type) {
-                    'FACTURE_STANDARD' => '<strong>'.dol_escape_htmltag($cycle_key).'</strong> <small class="opacitymedium">('.$langs->trans('InvoiceStandard').')</small>',
-                    'OS_SANS_FACTURE'  => '<span style="color:#b35900;">'.dol_escape_htmltag($cycle_key).' <small>(OS)</small></span>',
-                    'DEVIS_SEUL'       => '<span style="color:#b35900;">'.dol_escape_htmltag($cycle_key).' <small>('.$langs->trans('Proposal').')</small></span>',
-                    default            => '<strong>'.dol_escape_htmltag($cycle_key).'</strong>',
-                };
-
-                $html .= '<tr class="oddeven">';
-                $html .= '<td>'.$lot_label.'</td>';
-                $html .= '<td>'.$formatDocList($lot['devis_items'] ?? array()).'</td>';
-                $html .= '<td>'.$formatDocList($lot['os_items'] ?? array()).'</td>';
-                $html .= '<td>'.$formatDocList($lot['fac_items'] ?? array()).'</td>';
-                $html .= '<td class="right"><strong>'.price($lot['devis_ht']).' €</strong></td>';
-                $html .= '<td class="right"><strong>'.price($lot['os_ht']).' €</strong></td>';
-                $html .= '<td class="right"><strong>'.price($lot['fac_ht']).' €</strong></td>';
-                $html .= '</tr>';
-            }
+        foreach ($lots as $lot) {
+            $html .= '<tr class="oddeven">';
+            $html .= '<td><strong>'.dol_escape_htmltag((string) $lot['cycle_ref']).'</strong></td>';
+            $html .= '<td>'.dol_escape_htmltag((string) ($lot['devis_refs'] ?: '-')).' ('.price((float) $lot['devis_ht']).' €)</td>';
+            $html .= '<td>'.dol_escape_htmltag((string) ($lot['os_refs'] ?: '-')).' ('.price((float) $lot['os_ht']).' €)</td>';
+            $html .= '<td>'.dol_escape_htmltag((string) ($lot['fac_refs'] ?: '-')).' ('.price((float) $lot['fac_ht']).' €)</td>';
+            $html .= '<td class="right"><strong>'.price((float) $lot['retained']).' €</strong></td>';
+            $html .= '</tr>';
         }
 
-        if (!empty($totals['cotraitance_ht']) && abs((float) $totals['cotraitance_ht']) >= 0.005) {
+        if (abs($cot_ded) >= 0.005) {
             $html .= '<tr class="oddeven">';
-            $html .= '<td colspan="6" class="right opacitymedium">'.$langs->trans('MarketCotraitanceDed').' :</td>';
-            $html .= '<td class="right" style="color:#b35900;">-'.price($totals['cotraitance_ht']).' €</td>';
+            $html .= '<td colspan="4" class="right">'.$langs->trans('MarketCotraitanceDed').'</td>';
+            $html .= '<td class="right" style="color:#b35900;">-'.price($cot_ded).' €</td>';
             $html .= '</tr>';
         }
 
         $html .= '<tr class="liste_total">';
-        $html .= '<td colspan="4"><strong>'.$langs->trans('MarketGrandTotal').'</strong></td>';
-        $html .= '<td class="right"><strong>'.price($totals['devis_ht'] ?? 0).' € HT</strong></td>';
-        $html .= '<td class="right"><strong>'.price($totals['os_ht'] ?? 0).' € HT</strong></td>';
-        $html .= '<td class="right"><strong>'.price($totals['fac_ht'] ?? 0).' € HT</strong></td>';
+        $html .= '<td colspan="4" class="right"><strong>'.$langs->trans('MarketGrandTotal').'</strong></td>';
+        $html .= '<td class="right"><strong>'.price($grand_tot).' €</strong></td>';
         $html .= '</tr>';
+        $html .= '</table></div>';
 
-        $html .= '</table>';
-        $html .= '</div>';
         return $html;
     }
-    public function getCoutHoraireMoyen(): float
-    {
-        return (getDolGlobalString('ANALYSECHANTIER_COUTHORAIREMOYEN') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_COUTHORAIREMOYEN') : 45.0;
-    }
 
-    public function getHeureJour(): float
-    {
-        $val = (getDolGlobalString('ANALYSECHANTIER_HEURE_JOUR') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_HEURE_JOUR') : 7.0;
-        return ($val > 0.0) ? $val : 7.0;
-    }
-
-    public function getProjectTasksOptions(int $project_id, string $empty_label = '-- À ventiler --'): array { return $this->dispatch->getProjectTasksOptions($project_id, $empty_label); }
-    public function saveExtrafieldLinks(string $line_type, array $links, bool $ignore_zero = false): int { return $this->dispatch->saveExtrafieldLinks($line_type, $links, $ignore_zero); }
-    public function getPropalLinesByProject(int $project_id): array { return $this->dispatch->getPropalLinesByProject($project_id); }
-    public function getUnassignedPropalCounts(int $project_id = 0): array { return $this->dispatch->getUnassignedPropalCounts($project_id); }
-    public function getOrphanLines(): array { return $this->dispatch->getOrphanLines(); }
-    public function getFafLinesByProject(int $project_id): array { return $this->dispatch->getFafLinesByProject($project_id); }
+    // Délégations façade vers les sous-classes spécialisées
     public function getConsolidatedData(int $year, int $project_id = 0): array { return $this->controle->getConsolidatedData($year, $project_id); }
     public function getControleDetails(string $type, int $projet_id, string $mois, ?int $task_id = null): array { return $this->controle->getControleDetails($type, $projet_id, $mois, $task_id); }
-    public function saveProjectToBeDone(int $project_id, array $raf_data): int { return $this->recap->saveProjectToBeDone($project_id, $raf_data); }
     public function getRollingMonthsReport(string $end_ym, int $nb_prev_months = 6, int $project_id = 0): array { return $this->recap->getRollingMonthsReport($end_ym, $nb_prev_months, $project_id); }
     public function getProjectRecapWithToBeDone(int $project_id, string $end_ym, int $nb_prev_months = 6): array { return $this->recap->getProjectRecapWithToBeDone($project_id, $end_ym, $nb_prev_months); }
+    public function saveProjectToBeDone(int $project_id, array $raf_data): int { return $this->recap->saveProjectToBeDone($project_id, $raf_data); }
+    public function getPropalLinesByProject(int $project_id): array { return $this->dispatch->getPropalLinesByProject($project_id); }
+    public function getFafLinesByProject(int $project_id): array { return $this->dispatch->getFafLinesByProject($project_id); }
+    public function getOrphanLines(int $project_id = 0): array { return $this->dispatch->getOrphanLines($project_id); }
+    public function saveExtrafieldLinks(string $table_base, array $links, bool $allow_project_level = true): int { return $this->dispatch->saveExtrafieldLinks($table_base, $links, $allow_project_level); }
 }

@@ -43,13 +43,13 @@ ancrage_situations AS (
             SELECT ldt.devdet_id
             FROM lignes_dev_taches ldt
             WHERE ldt.dev_id = ldf.dev
-              AND ROUND(ldt.qty, 4) = ROUND(facdet.qty, 4)
-              AND ROUND(ldt.subprice, 4) = ROUND(facdet.subprice, 4)
               AND (
-                  (COALESCE(ldt.dev_prod_id, 0) > 0 AND ldt.dev_prod_id = COALESCE(facdet.fk_product, 0))
-                  OR (COALESCE(ldt.dev_prod_id, 0) = 0 AND COALESCE(facdet.fk_product, 0) = 0)
+                  (ROUND(ldt.qty, 4) = ROUND(facdet.qty, 4) AND ROUND(ldt.subprice, 4) = ROUND(facdet.subprice, 4))
+                  OR TRIM(ldt.description) = TRIM(facdet.description)
+                  OR (COALESCE(ldt.dev_prod_id, 0) > 0 AND ldt.dev_prod_id = COALESCE(facdet.fk_product, 0))
               )
             ORDER BY
+                (CASE WHEN ROUND(ldt.qty, 4) = ROUND(facdet.qty, 4) AND ROUND(ldt.subprice, 4) = ROUND(facdet.subprice, 4) THEN 0 ELSE 1 END) ASC,
                 (CASE WHEN TRIM(ldt.description) = TRIM(facdet.description) THEN 0 ELSE 1 END) ASC,
                 ABS(COALESCE(ldt.rang, 0) - COALESCE(facdet.rang, 0)) ASC,
                 ldt.devdet_id ASC
@@ -63,7 +63,7 @@ ancrage_situations AS (
     INNER JOIN llx_facturedet facdet ON facdet.fk_facture = fac.rowid
     LEFT JOIN lien_dev_fac ldf ON ldf.fac = fac.rowid
     LEFT JOIN llx_propal dev_anc ON dev_anc.rowid = ldf.dev
-    INNER JOIN llx_projet proj_anc ON proj_anc.rowid = COALESCE(fac.fk_projet, dev_anc.fk_projet)
+    LEFT JOIN llx_projet proj_anc ON proj_anc.rowid = COALESCE(fac.fk_projet, dev_anc.fk_projet)
     LEFT JOIN llx_facturedet_extrafields facdet_ext ON facdet_ext.fk_object = facdet.rowid
     LEFT JOIN stats_taches_projet stp ON stp.projet_id = proj_anc.rowid
     WHERE fac.fk_statut > 0
@@ -71,8 +71,7 @@ ancrage_situations AS (
       AND facdet.product_type IN (0, 1)
       AND (facdet.fk_prev_id IS NULL OR facdet.fk_prev_id = 0)
       AND (facdet.fk_remise_except IS NULL OR facdet.fk_remise_except = 0)
-      AND proj_anc.fk_soc > 0
-      AND fac.fk_soc = proj_anc.fk_soc
+      AND (COALESCE(proj_anc.fk_soc, 0) = 0 OR fac.fk_soc = proj_anc.fk_soc)
 ),
 chaine_situations AS (
     SELECT

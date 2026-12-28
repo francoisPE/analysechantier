@@ -18,6 +18,7 @@ $langs->loadLangs(array("bills", "projects", "suppliers", "accountancy", "analys
 $year          = GETPOSTISSET('year') ? GETPOSTINT('year') : (int) dol_print_date(dol_now(), '%Y');
 $project_id    = GETPOSTINT('project_id');
 $status_filter = GETPOST('status_filter', 'alpha');
+$show_all      = ($project_id > 0) ? 1 : GETPOSTINT('show_all');
 
 $status_options = array(
     ''            => $langs->trans('StatusAll'),
@@ -41,6 +42,28 @@ if ($status_filter !== '') {
     $projets = array_filter($projets, static fn(array $p): bool => ($p['status_label'] ?? 'Non démarré') === $status_filter);
 }
 
+// Par défaut, n'affiche que les chantiers avec au moins une anomalie (écart ou orphelin FAC/FAF)
+$nb_total_projets = count($projets);
+$nb_ok_hidden     = 0;
+if (!$show_all) {
+    $projets_errors = array();
+    foreach ($projets as $pid => $p) {
+        $has_pb = false;
+        foreach (($p['months'] ?? array()) as $m) {
+            if (!empty($m['has_alert_fac']) || !empty($m['has_alert_faf'])) {
+                $has_pb = true;
+                break;
+            }
+        }
+        if ($has_pb) {
+            $projets_errors[$pid] = $p;
+        } else {
+            $nb_ok_hidden++;
+        }
+    }
+    $projets = $projets_errors;
+}
+
 $arrayofjs = array('/analysechantier/js/controle_tooltip.js');
 llxHeader('', $langs->trans('ControleCompta'), '', '', 0, 0, $arrayofjs);
 
@@ -51,15 +74,26 @@ print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<div class="fichecenter">';
 print $langs->trans('YearLabel').' : <input type="number" name="year" value="'.((int) $year).'" min="2000" max="2100" class="flat width75"> ';
 print '<span class="marginleftonly">'.$langs->trans('ProjectFilter').' : </span>';
-$formproject->select_projects(-1, $project_id, 'project_id', 0, 0, 1, 1, 0, 0, 0, '', 1, 0, 'maxwidth250');
+print $formproject->select_projects(-1, $project_id, 'project_id', 0, 0, 1, 1, 0, 0, 0, '', 1, 0, 'maxwidth250', 0, 0, '', 1);
 print '<span class="marginleftonly">'.$langs->trans('ProgressFilter').' : </span>';
 print $form->selectarray('status_filter', $status_options, $status_filter, 0, 0, 0, '', 0, 0, 0, '', 'minwidth150');
+print '<label class="marginleftonly" style="cursor:pointer;"><input type="checkbox" name="show_all" value="1" '.($show_all ? 'checked' : '').'> '.$langs->trans('ShowAllProjects').'</label>';
 print ' <input type="submit" class="button marginleftonly" value="'.dol_escape_htmltag($langs->trans('FilterButton')).'">';
 print '</div><br>';
 print '</form>';
 
+if (!$show_all && $nb_ok_hidden > 0) {
+    print '<div class="info" style="margin-bottom:10px;">';
+    print '<strong>'.count($projets).'</strong> chantier(s) avec anomalie affiché(s) — <strong>'.$nb_ok_hidden.'</strong> chantier(s) conforme(s) masqué(s). ';
+    print '<a href="'.$_SERVER["PHP_SELF"].'?year='.((int) $year).'&status_filter='.urlencode((string) $status_filter).'&show_all=1">'.$langs->trans('ShowAllProjects').'</a>';
+    print '</div>';
+}
+
 if (empty($projets)) {
-    print '<div class="opacitymedium">'.$langs->trans('NoDataForYear', (string) $year).'</div>';
+    $empty_msg = (!$show_all && $nb_total_projets > 0)
+        ? $langs->trans('NoAnomalyForYear', (string) $year)
+        : $langs->trans('NoDataForYear', (string) $year);
+    print '<div class="opacitymedium">'.$empty_msg.'</div>';
 } else {
     $status_key_map = array('Non démarré' => 'StatusNotStarted', 'En cours' => 'StatusInProgress', 'FAE' => 'StatusFAE', 'Terminé' => 'StatusCompleted');
     foreach ($projets as $pid => $p) {
@@ -105,6 +139,7 @@ if (empty($projets)) {
         print '<th class="right">'.$langs->trans('ColCptFaf').'</th>';
         print '<th class="center">'.$langs->trans('ColStatusFaf').'</th>';
         print '</tr>';
+
         foreach ($p['months'] as $ym => $m) {
             $alert_fac = !empty($m['has_alert_fac']);
             $alert_faf = !empty($m['has_alert_faf']);
@@ -122,7 +157,6 @@ if (empty($projets)) {
             print '<tr class="oddeven">';
             print '<td data-ym="'.dol_escape_htmltag($ym).'"><strong>'.dol_escape_htmltag($ym).'</strong></td>';
 
-            // 1. Bloc Ventes
             print '<td class="right" style="border-left:1px solid #eee;">'.price($m['disp_fac']).' €</td>';
             print '<td class="right">'.price($m['cotraitance']).' €</td>';
             print '<td class="right">'.price($m['cotraitance_fac']).' €</td>';
@@ -137,12 +171,10 @@ if (empty($projets)) {
             else { print '<span class="badge badge-status4">'.$langs->trans('BadgeOk').'</span>'; }
             print '</td>';
 
-            // 2. Bloc Situations & Retenues (1. Wec/FAE, 2. RG, 3. Prorata)
             print '<td class="right" style="border-left:1px solid #eee;">'.price($m['wec_fae']).' €</td>';
             print '<td class="right">'.price($m['rg']).' €</td>';
             print '<td class="right">'.price($m['prorata']).' €</td>';
 
-            // 3. Bloc Achats FAF
             print '<td class="right" style="border-left:1px solid #eee;">'.price($m['disp_faf']).' €</td>';
             print '<td class="right"'.(abs($m['orph_faf']) >= $seuil ? ' style="color:#b35900; font-weight:bold;"' : '').'>'.price($m['orph_faf']).' €</td>';
             print '<td class="right">'.price($m['tab_faf']).' €</td>';
@@ -151,7 +183,6 @@ if (empty($projets)) {
             if ($alert_faf) { print '<span class="badge badge-status8" title="'.dol_escape_htmltag(implode(' | ', $faf_tips)).'">'.$langs->trans('BadgeGap').'</span>'; }
             else { print '<span class="badge badge-status4">'.$langs->trans('BadgeOk').'</span>'; }
             print '</td>';
-
             print '</tr>';
         }
 

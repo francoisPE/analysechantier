@@ -156,6 +156,7 @@ class AnalyseChantierControle
     }
 
     /** @return array{projets: array<int, mixed>, has_compta: bool} */
+    /** @return array{projets: array<int, mixed>, has_compta: bool} */
     public function getConsolidatedData(int $year, int $project_id = 0): array
     {
         $projets = array();
@@ -170,6 +171,9 @@ class AnalyseChantierControle
         foreach ($projets as $pid => &$p) {
             ksort($p['months']);
             foreach ($p['months'] as $ym => &$m) {
+                $m['cpt_fac'] = round((float) $m['cpt_fac'], 2);
+                $m['cpt_faf'] = round((float) $m['cpt_faf'], 2);
+
                 $somme_bloc_fac     = $m['disp_fac'] + $m['cotraitance'] + $m['cotraitance_fac'] + $m['penalite'] + $m['cie'] + $m['revision'] + $m['orph_fac'];
                 $m['ecart_fac_tab'] = round($somme_bloc_fac - $m['tab_fac'], 2);
                 $m['ecart_fac_cpt'] = $has_compta ? round($m['tab_fac'] - $m['cpt_fac'], 2) : 0.0;
@@ -180,6 +184,9 @@ class AnalyseChantierControle
                 $m['has_alert_faf'] = (abs($m['orph_faf']) >= $seuil || abs($m['ecart_faf_tab']) >= $seuil || abs($m['ecart_faf_cpt']) >= $seuil);
             }
             unset($m);
+
+            $p['tot_cpt_fac'] = round((float) $p['tot_cpt_fac'], 2);
+            $p['tot_cpt_faf'] = round((float) $p['tot_cpt_faf'], 2);
         }
         unset($p);
 

@@ -4,51 +4,47 @@ class AnalyseChantierDispatch
 {
     private DoliDB $db;
 
-    public function __construct(private AnalyseChantier $parent) { $this->db = $parent->db; }
-
-    /** @return array<int, string> */
-    public function getProjectTasksOptions(int $project_id, string $empty_label = '-- À ventiler --'): array
+    public function __construct(private AnalyseChantier $parent)
     {
-        $options = array(0 => $empty_label, -1 => 'Affecter au Projet uniquement (Hors tâche)');
-        if ($project_id <= 0) { return $options; }
-        $task_static = new Task($this->db);
-        $tasks = $task_static->getTasksArray(null, null, $project_id);
-        if (is_array($tasks)) {
-            foreach ($tasks as $t) { $options[(int) $t->id] = $t->ref.' - '.$t->label; }
-        }
-        return $options;
+        $this->db = $parent->db;
     }
 
-    private function createLineObject(string $line_type): PropaleLigne|FactureLigne|SupplierInvoiceLine|null
+    /**
+     * Crée une tâche projet à la volée (nom, description, date début, date fin) via la classe native Task
+     */
+    public function createQuickProjectTask(int $project_id, string $label, string $description = '', ?int $date_start = null, ?int $date_end = null): int
     {
-        return match ($line_type) {
-            'propaldet', 'propaldet_extrafields'                 => new PropaleLigne($this->db),
-            'facturedet', 'facturedet_extrafields'               => new FactureLigne($this->db),
-            'facture_fourn_det', 'facture_fourn_det_extrafields' => new SupplierInvoiceLine($this->db),
-            default                                              => null,
-        };
-    }
+        global $user, $conf;
+        require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
+        require_once DOL_DOCUMENT_ROOT.'/core/lib/functions2.lib.php';
 
-    public function saveExtrafieldLinks(string $line_type, array $links, bool $ignore_zero = false): int
-    {
-        $updated = 0;
-        $this->db->begin();
-        foreach ($links as $line_id => $task_id) {
-            $line_id = (int) $line_id;
-            $task_id = (int) $task_id;
-            if ($ignore_zero && $task_id === 0) { continue; }
-            $lineObj = $this->createLineObject($line_type);
-            if ($lineObj !== null && $lineObj->fetch($line_id) > 0) {
-                $lineObj->fetch_optionals();
-                $current_val = (int) ($lineObj->array_options['options_linktask'] ?? 0);
-                if ($current_val !== $task_id) {
-                    $lineObj->array_options['options_linktask'] = ($task_id === 0) ? null : $task_id;
-                    if ($lineObj->insertExtraFields() > 0) { $updated++; }
-                }
-            }
+        $label = trim($label);
+        if (empty($project_id) || $label === '') {
+            return -1;
         }
-        $this->db->commit();
-        return $updated;
+
+        $task       = new Task($this->db);
+        $defaultref = '';
+        $obj        = empty($conf->global->PROJECT_TASK_ADDON) ? 'mod_task_simple' : $conf->global->PROJECT_TASK_ADDON;
+        if (!empty($obj) && is_readable(DOL_DOCUMENT_ROOT.'/core/modules/project/task/'.$obj.'.php')) {
+            require_once DOL_DOCUMENT_ROOT.'/core/modules/project/task/'.$obj.'.php';
+            $modTask    = new $obj();
+            $defaultref = $modTask->getNextValue(null, $task);
+        }
+        if (empty($defaultref) || $defaultref === '-1') {
+            $defaultref = 'TK'.dol_print_date(dol_now(), '%y%m%d%H%M%S');
+        }
+
+        $task->fk_project     = $project_id;
+        $task->ref            = $defaultref;
+        $task->label          = $label;
+        $task->description    = trim($description);
+        $task->date_start     = $date_start;
+        $task->date_end       = $date_end;
+        $task->fk_task_parent = 0;
+
+        $res = $task->create($user);
+        return ($res > 0) ? (int) $task->id : -1;
     }
 
     private function buildPropalLineItem(Propal $propal, PropaleLigne $pl, array &$prod_cache): ?stdClass
@@ -58,8 +54,6 @@ class AnalyseChantierDispatch
         $qty_val        = (float) $pl->qty;
         $subtotal_scode = getDolGlobalInt('SUBTOTAL_SPECIAL_CODE', 104777);
 
-        // Conserve les produits/services (0, 1) et uniquement les lignes de Titre (product_type = 9 avec qty > 0)
-        // Écarte les sous-totaux (qty < 0) et les sauts de page (qty == 0 ou special_code == 1790)
         $is_valid_title = ($ptype === 9 && $qty_val > 0 && $scode !== 1790 && ($scode === 0 || $scode === $subtotal_scode));
         if (!in_array($ptype, array(0, 1), true) && !$is_valid_title) {
             return null;
@@ -103,7 +97,7 @@ class AnalyseChantierDispatch
         $obj->special_code      = $scode;
         $obj->line_label        = (string) ($pl->label ?? '');
         $obj->description       = (string) ($pl->desc ?? '');
-        $obj->qty               = (float) $pl->qty;
+        $obj->qty               = $qty_val;
         $obj->subprice          = (float) $pl->subprice;
         $obj->total_ht          = (float) $pl->total_ht;
         $obj->prod_ref          = $prod_ref;
@@ -113,17 +107,16 @@ class AnalyseChantierDispatch
 
         return $obj;
     }
-
     /** @return stdClass[] */
     public function getPropalLinesByProject(int $project_id): array
     {
-        $lines = array();
+        $lines   = array();
         $project = new Project($this->db);
         if ($project->fetch($project_id) <= 0) {
             return $lines;
         }
         $project_socid = (int) $project->socid;
-        if ($project_socid <= 0) {
+        if (empty($project_socid)) {
             return $lines;
         }
 
@@ -136,7 +129,6 @@ class AnalyseChantierDispatch
         foreach ($propals as $propal_id) {
             $propal = new Propal($this->db);
             if ($propal->fetch((int) $propal_id) > 0) {
-                // Écarte les devis adressés à un autre tiers que celui du projet
                 if ((int) $propal->socid !== $project_socid) {
                     continue;
                 }
@@ -156,68 +148,115 @@ class AnalyseChantierDispatch
         return $lines;
     }
 
-    /** @return array<int, int> */
-    public function getUnassignedPropalCounts(int $project_id = 0): array
-    {
-        $counts = array();
-        foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
-            foreach ($this->getPropalLinesByProject($pid) as $l) {
-                if ((int) $l->raw_linktask === 0) { $counts[$pid] = ($counts[$pid] ?? 0) + 1; }
-            }
-        }
-        return $counts;
-    }
-
-    /** @return stdClass[] */
-    public function getOrphanLines(): array
-    {
-        global $conf;
-        $orphans = array();
-        $res = $this->db->query("SELECT * FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".((int) $conf->entity)." ORDER BY datef DESC, fac_ref DESC, rang ASC");
-        if ($res) {
-            while ($obj = $this->db->fetch_object($res)) {
-                $acc = (string) $obj->account_number;
-                if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
-                $obj->net_ht = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
-                $orphans[] = $obj;
-            }
-        }
-        return $orphans;
-    }
-
     /** @return stdClass[] */
     public function getFafLinesByProject(int $project_id): array
     {
         global $conf;
         $lines = array();
-        $res = $this->db->query("SELECT v.* FROM ".MAIN_DB_PREFIX."an_fafdet_task v WHERE v.projet = ".$project_id." AND v.entity = ".((int) $conf->entity)." ORDER BY v.datef DESC, v.faf_ref DESC, v.rang ASC, v.fafdet ASC");
+        if (empty($project_id)) {
+            return $lines;
+        }
+
+        $ent  = (int) $conf->entity;
+        $sql  = "SELECT f.rowid AS faf_id, f.ref AS faf_ref, f.ref_supplier AS faf_ref_supplier, f.datef, f.fk_statut, ";
+        $sql .= "s.nom AS soc_name, fd.rowid AS fafdet_id, fd.description, fd.qty, fd.pu_ht AS subprice, fd.total_ht, ";
+        $sql .= "fd.fk_product, fd.fk_code_ventilation, fd.product_type, fd.fk_remise_except, ";
+        $sql .= "pr.ref AS prod_ref, COALESCE(fde.linktask, 0) AS raw_linktask ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."facture_fourn f ";
+        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det fd ON fd.fk_facture_fourn = f.rowid ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."societe s ON s.rowid = f.fk_soc ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product pr ON pr.rowid = fd.fk_product ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn_det_extrafields fde ON fde.fk_object = fd.rowid ";
+        $sql .= "WHERE f.fk_projet = ".$project_id." AND f.entity = ".$ent." AND f.type != 3 ";
+        $sql .= "ORDER BY f.datef DESC, f.ref DESC, fd.rang ASC, fd.rowid ASC";
+
+        $res = $this->db->query($sql);
         if ($res) {
             while ($obj = $this->db->fetch_object($res)) {
-                $acc = (string) $obj->account_number;
-                if ($this->parent->isCotraitanceAccount($acc) || !str_starts_with($acc, '6')) { continue; }
-                $lineObj = new SupplierInvoiceLine($this->db);
-                $raw_link = 0;
-                if ($lineObj->fetch((int) $obj->fafdet) > 0) {
-                    $lineObj->fetch_optionals();
-                    $raw_link = (int) ($lineObj->array_options['options_linktask'] ?? 0);
-                }
-                $obj->raw_linktask = $raw_link;
+                if (!in_array((int) $obj->product_type, array(0, 1), true)) { continue; }
+                if (!empty($obj->fk_remise_except) && (int) $obj->fk_remise_except > 0) { continue; }
+                $acc = $this->parent->resolveLineAccountNumber($obj, 'buy');
+                if ($this->parent->isCotraitanceAccount($acc) || $this->parent->getFacSpecialType($acc) === 'cie') { continue; }
+                if (!str_starts_with($acc, '6')) { continue; }
+                $obj->account_number = $acc;
                 $lines[] = $obj;
             }
         }
         return $lines;
     }
-    /**
-     * Charge la matrice des documents du projet séparée entre le tiers du projet et les tiers différents (regroupés par tiers)
-     * @return array{
-     *     propals_main: Propal[],
-     *     factures_main: Facture[],
-     *     other_tiers: array<int, array{name: string, propals: Propal[], factures: Facture[]}>,
-     *     commandes: Commande[],
-     *     links_propal_cde: array<string, bool>,
-     *     links_fac_cde: array<string, bool>
-     * }
-     */
+
+    /** @return array{fac: stdClass[], faf: stdClass[]} */
+    public function getOrphanLines(int $project_id = 0): array
+    {
+        global $conf;
+        $ent = (int) $conf->entity;
+        $fac = array();
+        $faf = array();
+
+        $sql_fac  = "SELECT fac, fac_ref, datef, mois, facdet, description, qty, total_ht, account_number, projet, projet_ref, projet_titre ";
+        $sql_fac .= "FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent;
+        if ($project_id > 0) { $sql_fac .= " AND projet = ".$project_id; }
+        $sql_fac .= " ORDER BY datef DESC, fac_ref DESC, facdet ASC";
+        $res_fac = $this->db->query($sql_fac);
+        if ($res_fac) {
+            while ($obj = $this->db->fetch_object($res_fac)) {
+                $acc = (string) $obj->account_number;
+                if ($this->parent->getFacSpecialType($acc) === null && str_starts_with($acc, '7')) {
+                    $fac[] = $obj;
+                }
+            }
+        }
+
+        $sql_faf  = "SELECT faf, faf_ref, faf_ref_supplier, fourn_nom, datef, mois, fafdet, description, qty, total_ht, account_number, projet, projet_ref, projet_titre ";
+        $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent;
+        if ($project_id > 0) { $sql_faf .= " AND projet = ".$project_id; }
+        $sql_faf .= " ORDER BY datef DESC, faf_ref DESC, fafdet ASC";
+        $res_faf = $this->db->query($sql_faf);
+        if ($res_faf) {
+            while ($obj = $this->db->fetch_object($res_faf)) {
+                $acc = (string) $obj->account_number;
+                if (!$this->parent->isCotraitanceAccount($acc) && $this->parent->getFacSpecialType($acc) !== 'cie' && str_starts_with($acc, '6')) {
+                    $faf[] = $obj;
+                }
+            }
+        }
+
+        return array('fac' => $fac, 'faf' => $faf);
+    }
+    public function saveExtrafieldLinks(string $table_base, array $links, bool $allow_project_level = true): int
+    {
+        if (!in_array($table_base, array('propaldet', 'facturedet', 'facture_fourn_det'), true)) {
+            return 0;
+        }
+        $table_ext = MAIN_DB_PREFIX.$table_base.'_extrafields';
+        $saved     = 0;
+
+        foreach ($links as $fk_object_raw => $task_id_raw) {
+            $fk_object = (int) $fk_object_raw;
+            $task_id   = (int) $task_id_raw;
+            if (empty($fk_object)) { continue; }
+            if (!$allow_project_level && $task_id === -1) { $task_id = 0; }
+
+            $sql_chk = "SELECT rowid, linktask FROM ".$table_ext." WHERE fk_object = ".$fk_object;
+            $res_chk = $this->db->query($sql_chk);
+            if ($res_chk && $this->db->num_rows($res_chk) > 0) {
+                $cur = $this->db->fetch_object($res_chk);
+                if ((int) $cur->linktask !== $task_id) {
+                    $val_sql = ($task_id === 0) ? "NULL" : (string) $task_id;
+                    if ($this->db->query("UPDATE ".$table_ext." SET linktask = ".$val_sql." WHERE fk_object = ".$fk_object)) {
+                        $saved++;
+                    }
+                }
+            } elseif ($task_id !== 0) {
+                if ($this->db->query("INSERT INTO ".$table_ext." (fk_object, linktask) VALUES (".$fk_object.", ".$task_id.")")) {
+                    $saved++;
+                }
+            }
+        }
+        return $saved;
+    }
+
+    /** @return array<string, mixed> */
     public function getProjectDocumentsMatrix(int $project_id): array
     {
         require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
@@ -243,15 +282,10 @@ class AnalyseChantierDispatch
                     $soc = new Societe($this->db);
                     $soc_cache[$socid] = ($soc->fetch($socid) > 0) ? (string) $soc->name : 'Tiers #'.$socid;
                 }
-                $other_tiers[$socid] = array(
-                    'name'     => ($socid > 0) ? $soc_cache[$socid] : 'Sans tiers',
-                    'propals'  => array(),
-                    'factures' => array(),
-                );
+                $other_tiers[$socid] = array('name' => ($socid > 0) ? $soc_cache[$socid] : 'Sans tiers', 'propals' => array(), 'factures' => array());
             }
         };
 
-        // 1. Devis du projet
         $prop_ids = $proj->get_element_list('propal', 'propal');
         if (is_array($prop_ids)) {
             $all_props = array();
@@ -260,7 +294,6 @@ class AnalyseChantierDispatch
                 if ($p->fetch((int) $pid) > 0) { $all_props[(int) $p->id] = $p; }
             }
             uasort($all_props, static fn(Propal $a, Propal $b): int => strcmp((string) $a->ref, (string) $b->ref));
-
             foreach ($all_props as $pid => $p) {
                 $p_socid = (int) $p->socid;
                 if ($project_socid > 0 && $p_socid === $project_socid) {
@@ -272,7 +305,6 @@ class AnalyseChantierDispatch
             }
         }
 
-        // 2. OS (Commandes clients) du projet
         $cde_ids = $proj->get_element_list('commande', 'commande');
         if (is_array($cde_ids)) {
             foreach ($cde_ids as $cid) {
@@ -280,18 +312,13 @@ class AnalyseChantierDispatch
                 if ($c->fetch((int) $cid) > 0) {
                     $commandes[(int) $c->id] = $c;
                     $c->fetchObjectLinked();
-                    foreach (($c->linkedObjects['propal'] ?? array()) as $linked_p) {
-                        $links_propal_cde[((int) $linked_p->id).'_'.((int) $c->id)] = true;
-                    }
-                    foreach (($c->linkedObjects['facture'] ?? array()) as $linked_f) {
-                        $links_fac_cde[((int) $linked_f->id).'_'.((int) $c->id)] = true;
-                    }
+                    foreach (($c->linkedObjects['propal'] ?? array()) as $lp) { $links_propal_cde[((int) $lp->id).'_'.((int) $c->id)] = true; }
+                    foreach (($c->linkedObjects['facture'] ?? array()) as $lf) { $links_fac_cde[((int) $lf->id).'_'.((int) $c->id)] = true; }
                 }
             }
         }
         uasort($commandes, static fn(Commande $a, Commande $b): int => strcmp((string) $a->ref, (string) $b->ref));
 
-        // 3. Factures clients du projet
         $fac_ids = $proj->get_element_list('facture', 'facture');
         if (is_array($fac_ids)) {
             $all_facs = array();
@@ -300,7 +327,6 @@ class AnalyseChantierDispatch
                 if ($f->fetch((int) $fid) > 0) { $all_facs[(int) $f->id] = $f; }
             }
             uasort($all_facs, static fn(Facture $a, Facture $b): int => ($a->date <=> $b->date) ?: strcmp((string) $a->ref, (string) $b->ref));
-
             foreach ($all_facs as $fid => $f) {
                 $f_socid = (int) $f->socid;
                 if ($project_socid > 0 && $f_socid === $project_socid) {
@@ -313,80 +339,34 @@ class AnalyseChantierDispatch
         }
 
         uasort($other_tiers, static fn(array $a, array $b): int => strcmp($a['name'], $b['name']));
-
         return compact('propals_main', 'factures_main', 'other_tiers', 'commandes', 'links_propal_cde', 'links_fac_cde');
     }
 
-    /**
-     * Ajoute ou supprime un lien natif Dolibarr entre un Devis/Facture et une Commande (OS)
-     */
     public function toggleDocumentLink(string $doc_type, int $doc_id, int $cde_id, bool $should_link): bool
     {
         require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
-
         $cde = new Commande($this->db);
         if ($cde->fetch($cde_id) <= 0) { return false; }
 
         if ($doc_type === 'propal') {
             $doc = new Propal($this->db);
             if ($doc->fetch($doc_id) <= 0) { return false; }
-            if ($should_link) {
-                return ($doc->add_object_linked('commande', $cde_id) > 0);
-            }
+            if ($should_link) { return ($doc->add_object_linked('commande', $cde_id) > 0); }
             $doc->deleteObjectLinked(0, '', $cde_id, 'commande');
             $cde->deleteObjectLinked($doc_id, 'propal', 0, '');
             return true;
         }
-
         if ($doc_type === 'facture') {
             $doc = new Facture($this->db);
             if ($doc->fetch($doc_id) <= 0) { return false; }
-            if ($should_link) {
-                return ($cde->add_object_linked('facture', $doc_id) > 0);
-            }
+            if ($should_link) { return ($cde->add_object_linked('facture', $doc_id) > 0); }
             $cde->deleteObjectLinked(0, '', $doc_id, 'facture');
             $doc->deleteObjectLinked($cde_id, 'commande', 0, '');
             return true;
         }
-
         return false;
     }
-    /**
-     * Crée une tâche projet à la volée (nom, description, date début, date fin) via la classe native Task
-     */
-    public function createQuickProjectTask(int $project_id, string $label, string $description = '', ?int $date_start = null, ?int $date_end = null): int
-    {
-        global $user, $conf;
-        require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
-        require_once DOL_DOCUMENT_ROOT.'/core/lib/functions2.lib.php';
-
-        $label = trim($label);
-        if ($project_id <= 0 || $label === '') {
-            return -1;
-        }
-
-        $task = new Task($this->db);
-        $defaultref = '';
-        $obj = empty($conf->global->PROJECT_TASK_ADDON) ? 'mod_task_simple' : $conf->global->PROJECT_TASK_ADDON;
-        if (!empty($obj) && is_readable(DOL_DOCUMENT_ROOT.'/core/modules/project/task/'.$obj.'.php')) {
-            require_once DOL_DOCUMENT_ROOT.'/core/modules/project/task/'.$obj.'.php';
-            $modTask = new $obj();
-            $defaultref = $modTask->getNextValue(null, $task);
-        }
-        if (empty($defaultref) || $defaultref === '-1') {
-            $defaultref = 'TK'.dol_print_date(dol_now(), '%y%m%d%H%M%S');
-        }
-
-        $task->fk_project     = $project_id;
-        $task->ref            = $defaultref;
-        $task->label          = $label;
-        $task->description    = trim($description);
-        $task->date_start     = $date_start;
-        $task->date_end       = $date_end;
-        $task->fk_task_parent = 0;
-
-        $res = $task->create($user);
-        return ($res > 0) ? (int) $task->id : -1;
-    }
 }
+
+
 
