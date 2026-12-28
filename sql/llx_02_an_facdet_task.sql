@@ -106,7 +106,6 @@ ancrage_situations AS (
       AND (COALESCE(proj_anc.fk_soc, 0) = 0 OR fac.fk_soc = proj_anc.fk_soc)
 ),
 chaine_situations AS (
-    -- Ancrage sur TOUTES les lignes de situation 1 (quel que soit total_ht, même à 0 €)
     SELECT
         anc.facdet_id,
         COALESCE(ld.dev_id, anc.resolved_dev_id) AS dev_id,
@@ -137,7 +136,6 @@ chaine_situations AS (
 
     UNION ALL
 
-    -- Propagation récursive vers toutes les situations suivantes (S2, S3...) via fk_prev_id
     SELECT
         facdet_suiv.rowid AS facdet_id,
         cs.dev_id,
@@ -201,7 +199,19 @@ base_lignes AS (
         facdet.description,
         facdet.qty,
         facdet.subprice,
+        facdet.remise_percent,
+        facdet.situation_percent,
         facdet.total_ht,
+        ROUND(
+            (CASE WHEN fac.type = 5 AND COALESCE(facdet.situation_percent, 100) >= 95 AND COALESCE(facdet.situation_percent, 100) < 100
+                  THEN (facdet.qty * facdet.subprice * (1 - COALESCE(facdet.remise_percent, 0) / 100) * (100 - facdet.situation_percent) / 100)
+                  ELSE 0 END)
+            -
+            (CASE WHEN fac.type = 5 AND prev_det.rowid IS NOT NULL AND COALESCE(prev_det.situation_percent, 100) >= 95 AND COALESCE(prev_det.situation_percent, 100) < 100
+                  THEN (prev_det.qty * prev_det.subprice * (1 - COALESCE(prev_det.remise_percent, 0) / 100) * (100 - prev_det.situation_percent) / 100)
+                  ELSE 0 END),
+            2
+        ) AS wec_fae,
         COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod_line.accountancy_code_sell, ''), '700000') AS account_number,
         COALESCE(facdet.fk_product, cs.dev_prod_id) AS resolved_prod_id,
         COALESCE(cs.dev_id, ldf_direct.dev) AS resolved_dev_id,
@@ -211,6 +221,7 @@ base_lignes AS (
         cs.statut_lien AS cs_statut_lien
     FROM llx_facture fac
     INNER JOIN llx_facturedet facdet ON facdet.fk_facture = fac.rowid
+    LEFT JOIN llx_facturedet prev_det ON prev_det.rowid = facdet.fk_prev_id
     LEFT JOIN llx_societe_remise_except rem_ac ON rem_ac.fk_facture_line = facdet.rowid
     LEFT JOIN llx_facture src_fac_ac ON src_fac_ac.rowid = rem_ac.fk_facture_source AND src_fac_ac.type = 3
     LEFT JOIN llx_accounting_account aa ON aa.rowid = facdet.fk_code_ventilation
@@ -245,6 +256,9 @@ SELECT
     b.description,
     b.qty,
     b.subprice,
+    b.remise_percent,
+    b.situation_percent,
+    b.wec_fae,
     b.total_ht,
     b.account_number,
     prod.rowid AS prod_id,

@@ -77,41 +77,6 @@ class AnalyseChantierCalcul
         }
     }
 
-    public function loadFacValues(array &$projets, int $year, int $project_id): void
-    {
-        global $conf;
-        $sql  = "SELECT projet, projet_ref, projet_titre, mois, facdet, fac_type, account_number, is_same_tier, statut_lien, total_ht ";
-        $sql .= "FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE YEAR(datef) = ".$year." AND entity = ".((int) $conf->entity);
-        if ($project_id > 0) {
-            $sql .= " AND projet = ".$project_id;
-        }
-        $res = $this->db->query($sql);
-        if (!$res) {
-            return;
-        }
-
-        while ($obj = $this->db->fetch_object($res)) {
-            $pid = (int) $obj->projet;
-            if ($pid > 0 && (int) $obj->is_same_tier !== 1) {
-                continue;
-            }
-            $ym   = (string) $obj->mois;
-            $acc  = (string) $obj->account_number;
-            $net  = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
-            $spec = $this->parent->getFacSpecialType($acc);
-
-            $this->ensureProjetMonth($projets, $pid, $ym, $obj->projet_ref, $obj->projet_titre);
-
-            if ($spec !== null) {
-                $projets[$pid]['months'][$ym][$spec] += $net;
-                $projets[$pid]['tot_'.$spec]         += $net;
-            } elseif (str_starts_with($acc, '7')) {
-                $col = ($obj->statut_lien === 'ORPHELIN') ? 'orph_fac' : 'disp_fac';
-                $projets[$pid]['months'][$ym][$col] += $net;
-                $projets[$pid]['tot_'.$col]         += $net;
-            }
-        }
-    }
     public function loadFafValues(array &$projets, int $year, int $project_id): void
     {
         global $conf;
@@ -145,103 +110,6 @@ class AnalyseChantierCalcul
                 $projets[$pid]['tot_'.$col]         += $net;
             }
         }
-    }
-
-    public function loadWecFaeValues(array &$projets, int $year, int $project_id): void
-    {
-        foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
-            foreach ($this->computeProjectSituationDeltas($proj) as $row) {
-                if ((int) substr($row['ym'], 0, 4) !== $year) {
-                    continue;
-                }
-                $this->ensureProjetMonth($projets, $pid, $row['ym'], $proj->ref, $proj->title);
-                $projets[$pid]['months'][$row['ym']]['wec_fae'] += $row['wec_fae'];
-                $projets[$pid]['tot_wec_fae']                   += $row['wec_fae'];
-                $projets[$pid]['months'][$row['ym']]['prorata'] += $row['prorata'];
-                $projets[$pid]['tot_prorata']                   += $row['prorata'];
-            }
-        }
-    }
-
-    public function loadRollingWecFaeData(array &$synthese, array &$projets, array $months, int $project_id): void
-    {
-        $months_set = array_flip($months);
-        foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
-            foreach ($this->computeProjectSituationDeltas($proj) as $row) {
-                $ym = $row['ym'];
-                if (!isset($months_set[$ym])) {
-                    continue;
-                }
-                if (!isset($projets[$pid])) {
-                    $projets[$pid] = array('id' => $pid, 'ref' => $proj->ref ?: 'SANS-PROJ', 'titre' => $proj->title ?: 'Sans projet rattaché', 'data' => array('fac' => array_fill_keys($months, 0.0), 'penalite' => array_fill_keys($months, 0.0), 'revision' => array_fill_keys($months, 0.0), 'rg' => array_fill_keys($months, 0.0), 'cie' => array_fill_keys($months, 0.0), 'wec_fae' => array_fill_keys($months, 0.0), 'heures' => array_fill_keys($months, 0.0), 'cout_mo' => array_fill_keys($months, 0.0), 'faf_products' => array(), 'alerts' => array()));
-                }
-                $synthese['wec_fae'][$ym]              += $row['wec_fae'];
-                $projets[$pid]['data']['wec_fae'][$ym] += $row['wec_fae'];
-            }
-        }
-    }
-    /** @return array<int, array{ym: string, ref: string, id: int, wec_fae: float, prorata: float}> */
-    public function computeProjectSituationDeltas(Project $proj): array
-    {
-        $rows    = array();
-        $fac_ids = $proj->get_element_list('facture', 'facture');
-        if (!is_array($fac_ids)) {
-            return $rows;
-        }
-
-        $situations = array();
-        foreach ($fac_ids as $fid) {
-            $fac = new Facture($this->db);
-            if ($fac->fetch((int) $fid) <= 0) { continue; }
-            if ((int) $fac->statut <= 0 || (int) $fac->type !== Facture::TYPE_SITUATION) { continue; }
-            if ((int) $proj->socid > 0 && (int) $fac->socid !== (int) $proj->socid) { continue; }
-            $situations[(int) $fac->id] = $fac;
-        }
-
-        uasort($situations, static fn(Facture $a, Facture $b): int => ($a->date <=> $b->date) ?: ($a->id <=> $b->id));
-
-        $prev_wec_by_cycle = array();
-
-        foreach ($situations as $fac) {
-            $cycle = !empty($fac->situation_cycle_ref) ? (string) $fac->situation_cycle_ref : 'CYCLE_'.$fac->id;
-            $fac->fetch_lines();
-
-            $cumul_marche_av  = 0.0;
-            $cumul_marche_tot = 0.0;
-            if (is_array($fac->lines)) {
-                foreach ($fac->lines as $l) {
-                    if (!in_array((int) $l->product_type, array(0, 1), true)) { continue; }
-                    if (!empty($l->fk_remise_except) && (int) $l->fk_remise_except > 0) { continue; }
-                    $acc = $this->parent->resolveLineAccountNumber($l, 'sell');
-                    if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
-
-                    $line_tot = ((float) $l->qty) * ((float) $l->subprice) * (1.0 - (((float) ($l->remise_percent ?? 0.0)) / 100.0));
-                    $pct      = (float) ($l->situation_percent ?? 100.0);
-                    $cumul_marche_tot += $line_tot;
-                    $cumul_marche_av  += ($line_tot * $pct / 100.0);
-                }
-            }
-
-            $pct_global = ($cumul_marche_tot > 0.0) ? ($cumul_marche_av / $cumul_marche_tot * 100.0) : 0.0;
-            $cur_wec    = ($pct_global >= 95.0 && $pct_global < 100.0) ? round($cumul_marche_tot - $cumul_marche_av, 2) : 0.0;
-            $prev_wec   = $prev_wec_by_cycle[$cycle] ?? 0.0;
-            $delta_wec  = round($cur_wec - $prev_wec, 2);
-            $prev_wec_by_cycle[$cycle] = $cur_wec;
-
-            // prorata_discount est directement le montant exact de la facture courante
-            $prorata_val = -round((float) ($fac->prorata_discount ?? 0.0), 2);
-
-            if (abs($delta_wec) >= 0.005 || abs($prorata_val) >= 0.005) {
-                $rows[] = array(
-                    'ym'      => dol_print_date($fac->date, '%Y-%m'),
-                    'ref'     => (string) $fac->ref,
-                    'id'      => (int) $fac->id,
-                    'wec_fae' => $delta_wec,
-                    'prorata' => $prorata_val,
-                );
-            }
-        }
-        return $rows;
     }
 
     /** @return array{label: string, badge: string, pct: float} */
@@ -392,5 +260,125 @@ class AnalyseChantierCalcul
             }
         }
         unset($p);
+    }
+    public function loadFacValues(array &$projets, int $year, int $project_id): void
+    {
+        global $conf;
+        $ent = (int) $conf->entity;
+        $sql  = "SELECT projet, projet_ref, projet_titre, mois, facdet, fac_type, account_number, is_same_tier, statut_lien, wec_fae, total_ht ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE YEAR(datef) = ".$year." AND entity = ".$ent;
+        if ($project_id > 0) {
+            $sql .= " AND projet = ".$project_id;
+        }
+        $res = $this->db->query($sql);
+        if (!$res) {
+            return;
+        }
+
+        while ($obj = $this->db->fetch_object($res)) {
+            $pid = (int) $obj->projet;
+            if ($pid > 0 && (int) $obj->is_same_tier !== 1) {
+                continue;
+            }
+            $ym   = (string) $obj->mois;
+            $acc  = (string) $obj->account_number;
+            $net  = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
+            $spec = $this->parent->getFacSpecialType($acc);
+
+            $this->ensureProjetMonth($projets, $pid, $ym, $obj->projet_ref, $obj->projet_titre);
+
+            if ($spec !== null) {
+                $projets[$pid]['months'][$ym][$spec] += $net;
+                $projets[$pid]['tot_'.$spec]         += $net;
+            } elseif (str_starts_with($acc, '7')) {
+                $col = ($obj->statut_lien === 'ORPHELIN') ? 'orph_fac' : 'disp_fac';
+                $projets[$pid]['months'][$ym][$col] += $net;
+                $projets[$pid]['tot_'.$col]         += $net;
+
+                $wec = (float) ($obj->wec_fae ?? 0.0);
+                if (abs($wec) >= 0.005) {
+                    $projets[$pid]['months'][$ym]['wec_fae'] += $wec;
+                    $projets[$pid]['tot_wec_fae']            += $wec;
+                }
+            }
+        }
+    }
+
+    public function loadWecFaeValues(array &$projets, int $year, int $project_id): void
+    {
+        foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
+            foreach ($this->computeProjectSituationDeltas($proj) as $row) {
+                if ((int) substr($row['ym'], 0, 4) !== $year) {
+                    continue;
+                }
+                $this->ensureProjetMonth($projets, $pid, $row['ym'], $proj->ref, $proj->title);
+                $projets[$pid]['months'][$row['ym']]['prorata'] += $row['prorata'];
+                $projets[$pid]['tot_prorata']                   += $row['prorata'];
+            }
+        }
+    }
+
+    public function loadRollingWecFaeData(array &$synthese, array &$projets, array $months, int $project_id): void
+    {
+        global $conf;
+        if (empty($months)) {
+            return;
+        }
+        $ent       = (int) $conf->entity;
+        $in_months = "'".implode("','", array_map(fn(string $m): string => $this->db->escape($m), $months))."'";
+        $sql       = "SELECT projet, projet_ref, projet_titre, mois, account_number, is_same_tier, wec_fae ";
+        $sql      .= "FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE mois IN (".$in_months.") AND entity = ".$ent." AND ABS(wec_fae) >= 0.005";
+        if ($project_id > 0) {
+            $sql .= " AND projet = ".$project_id;
+        }
+        $res = $this->db->query($sql);
+        if (!$res) {
+            return;
+        }
+        while ($obj = $this->db->fetch_object($res)) {
+            $pid = (int) $obj->projet;
+            if ($pid > 0 && (int) $obj->is_same_tier !== 1) {
+                continue;
+            }
+            $acc = (string) $obj->account_number;
+            if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) {
+                continue;
+            }
+            $ym  = (string) $obj->mois;
+            $wec = (float) $obj->wec_fae;
+            if (!isset($projets[$pid])) {
+                $projets[$pid] = array('id' => $pid, 'ref' => $obj->projet_ref ?: 'SANS-PROJ', 'titre' => $obj->projet_titre ?: 'Sans projet rattaché', 'data' => array('fac' => array_fill_keys($months, 0.0), 'penalite' => array_fill_keys($months, 0.0), 'revision' => array_fill_keys($months, 0.0), 'rg' => array_fill_keys($months, 0.0), 'cie' => array_fill_keys($months, 0.0), 'wec_fae' => array_fill_keys($months, 0.0), 'heures' => array_fill_keys($months, 0.0), 'cout_mo' => array_fill_keys($months, 0.0), 'faf_products' => array(), 'alerts' => array()));
+            }
+            $synthese['wec_fae'][$ym]              += $wec;
+            $projets[$pid]['data']['wec_fae'][$ym] += $wec;
+        }
+    }
+
+    /** @return array<int, array{ym: string, ref: string, id: int, prorata: float}> */
+    public function computeProjectSituationDeltas(Project $proj): array
+    {
+        $rows    = array();
+        $fac_ids = $proj->get_element_list('facture', 'facture');
+        if (!is_array($fac_ids)) {
+            return $rows;
+        }
+
+        foreach ($fac_ids as $fid) {
+            $fac = new Facture($this->db);
+            if ($fac->fetch((int) $fid) <= 0) { continue; }
+            if ((int) $fac->statut <= 0 || (int) $fac->type !== Facture::TYPE_SITUATION) { continue; }
+            if ((int) $proj->socid > 0 && (int) $fac->socid !== (int) $proj->socid) { continue; }
+
+            $prorata_val = -round((float) ($fac->prorata_discount ?? 0.0), 2);
+            if (abs($prorata_val) >= 0.005) {
+                $rows[] = array(
+                    'ym'      => dol_print_date($fac->date, '%Y-%m'),
+                    'ref'     => (string) $fac->ref,
+                    'id'      => (int) $fac->id,
+                    'prorata' => $prorata_val,
+                );
+            }
+        }
+        return $rows;
     }
 }

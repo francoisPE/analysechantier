@@ -211,11 +211,33 @@ class AnalyseChantierControle
         }
         $proj_socid = (int) $proj->socid;
 
-        if ($type === 'wec_fae' || $type === 'prorata') {
+        if ($type === 'wec_fae') {
+            $ent   = (int) $conf->entity;
+            $mEsc  = $this->db->escape($mois);
+            $sql_w = "SELECT fac, fac_ref, account_number, is_same_tier, SUM(wec_fae) AS sum_wec ";
+            $sql_w .= "FROM ".MAIN_DB_PREFIX."an_facdet_task ";
+            $sql_w .= "WHERE projet = ".$projet_id." AND mois = '".$mEsc."' AND entity = ".$ent." ";
+            $sql_w .= "GROUP BY fac, fac_ref, account_number, is_same_tier";
+            $res_w = $this->db->query($sql_w);
+            if ($res_w) {
+                while ($rw = $this->db->fetch_object($res_w)) {
+                    if ($projet_id > 0 && (int) $rw->is_same_tier !== 1) { continue; }
+                    $acc = (string) $rw->account_number;
+                    if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
+                    $val = round((float) $rw->sum_wec, 2);
+                    if (abs($val) >= 0.005) {
+                        $items[] = array('label' => $rw->fac_ref.' ('.price($val).' €)', 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$rw->fac);
+                    }
+                }
+            }
+            return $items;
+        }
+
+        if ($type === 'prorata') {
             foreach ($this->parent->calcul->computeProjectSituationDeltas($proj) as $row) {
-                if ($row['ym'] === $mois && abs((float) $row[$type]) >= 0.005) {
+                if ($row['ym'] === $mois && abs((float) $row['prorata']) >= 0.005) {
                     $items[] = array(
-                        'label' => $row['ref'].' ('.price((float) $row[$type]).' €)',
+                        'label' => $row['ref'].' ('.price((float) $row['prorata']).' €)',
                         'url'   => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$row['id'],
                     );
                 }
