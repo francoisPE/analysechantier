@@ -223,7 +223,7 @@ print '</table>';
 print '</div>';
 print '</div>';
 
-print '<script src="'.dol_buildpath('/analysechantier/js/liens_marche.js', 1).'"></script>';
+print '<script src="'.dol_buildpath('/custom/analysechantier/js/lien_marche.js', 1).'"></script>';
 print dol_get_fiche_end();
 llxFooter();
 $db->close();
