@@ -107,45 +107,119 @@ class AnalyseChantierDispatch
 
         return $obj;
     }
-    /** @return stdClass[] */
+    /**
+     * Liste toutes les lignes de devis du tiers du projet (titres + sous-totaux ATM Subtotal + lignes de texte inclus, avec niveau d'indentation borné)
+     * @return array<int, array<string, mixed>>
+     */
     public function getPropalLinesByProject(int $project_id): array
     {
-        $lines   = array();
-        $project = new Project($this->db);
-        if ($project->fetch($project_id) <= 0) {
-            return $lines;
-        }
-        $project_socid = (int) $project->socid;
-        if (empty($project_socid)) {
-            return $lines;
+        global $conf;
+        $grouped = array();
+        if (empty($project_id)) {
+            return $grouped;
         }
 
-        $propals = $project->get_element_list('propal', 'propal');
-        if (!is_array($propals)) {
-            return $lines;
+        $proj = new Project($this->db);
+        if ($proj->fetch($project_id) <= 0) {
+            return $grouped;
+        }
+        $proj_socid = (int) $proj->socid;
+        $ent        = (int) $conf->entity;
+
+        $sql  = "SELECT p.rowid AS propal_id, p.ref AS propal_ref, p.ref_client AS propal_ref_client, p.total_ht AS propal_total_ht, ";
+        $sql .= "pd.rowid AS propaldet_id, pd.fk_product, pd.rang, pd.product_type, pd.special_code, ";
+        $sql .= "pd.label AS line_label, pd.description, pd.qty, pd.subprice, pd.total_ht, ";
+        $sql .= "prod.ref AS prod_ref, prod.label AS prod_label, ";
+        $sql .= "COALESCE(pde.linktask, 0) AS current_linktask ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."propal p ";
+        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."propaldet pd ON pd.fk_propal = p.rowid ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."propaldet_extrafields pde ON pde.fk_object = pd.rowid ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = pd.fk_product ";
+        $sql .= "WHERE p.fk_projet = ".$project_id." AND p.entity = ".$ent." ";
+        if ($proj_socid > 0) {
+            $sql .= "AND p.fk_soc = ".$proj_socid." ";
+        }
+        $sql .= "AND (pd.product_type IN (0, 1) OR pd.product_type = 9 OR pd.special_code = 104777) ";
+        $sql .= "ORDER BY p.ref ASC, pd.rang ASC, pd.rowid ASC";
+
+        $res = $this->db->query($sql);
+        if (!$res) {
+            return $grouped;
         }
 
-        static $prod_cache = array();
-        foreach ($propals as $propal_id) {
-            $propal = new Propal($this->db);
-            if ($propal->fetch((int) $propal_id) > 0) {
-                if ((int) $propal->socid !== $project_socid) {
-                    continue;
-                }
-                $propal->fetch_lines();
-                if (is_array($propal->lines)) {
-                    foreach ($propal->lines as $pl) {
-                        $item = $this->buildPropalLineItem($propal, $pl, $prod_cache);
-                        if ($item !== null) {
-                            $lines[] = $item;
-                        }
-                    }
-                }
+        $current_level = 0;
+        $last_pid      = 0;
+
+        while ($obj = $this->db->fetch_object($res)) {
+            $pid = (int) $obj->propal_id;
+            if ($pid !== $last_pid) {
+                $current_level = 0;
+                $last_pid      = $pid;
             }
+
+            if (!isset($grouped[$pid])) {
+                $propal_obj = new Propal($this->db);
+                $statut_txt = ($propal_obj->fetch($pid) > 0) ? $propal_obj->getLibStatut(2) : '';
+
+                $grouped[$pid] = array(
+                    'id'          => $pid,
+                    'ref'         => (string) $obj->propal_ref,
+                    'ref_client'  => (string) ($obj->propal_ref_client ?? ''),
+                    'statut_html' => $statut_txt,
+                    'total_ht'    => (float) $obj->propal_total_ht,
+                    'lines'       => array(),
+                );
+            }
+
+            $ptype       = (int) $obj->product_type;
+            $scode       = (int) $obj->special_code;
+            $fk_prod     = (int) ($obj->fk_product ?? 0);
+            $qty_val     = (float) $obj->qty;
+            $pu_val      = (float) $obj->subprice;
+            $tot_val     = (float) $obj->total_ht;
+            $raw_label   = trim((string) ($obj->line_label ?? ''));
+            $raw_desc    = trim((string) ($obj->description ?? ''));
+            $title_text  = ($raw_label !== '') ? $raw_label : $raw_desc;
+            $desc_clean  = trim(strip_tags($title_text));
+            $is_atm      = ($ptype === 9 || $scode === 104777);
+
+            $is_subtotal = $is_atm && ($qty_val <= 0.0 || stripos($desc_clean, 'total') === 0);
+            $is_title    = $is_atm && !$is_subtotal && ($qty_val >= 1.0 && $qty_val <= 9.0);
+            $is_text     = !$is_title && !$is_subtotal && $fk_prod === 0 && abs($tot_val) < 0.0001 && (abs($qty_val) < 0.0001 || abs($pu_val) < 0.0001 || $is_atm);
+
+            if ($is_title) {
+                $lvl           = min(5, max(1, (int) round($qty_val)));
+                $line_level    = $lvl - 1;
+                $current_level = $lvl;
+            } elseif ($is_subtotal) {
+                $lvl           = min(5, max(1, (int) round(abs($qty_val))));
+                $line_level    = max(0, $lvl - 1);
+                $current_level = max(0, $line_level);
+            } else {
+                $line_level = min(5, max(0, $current_level));
+            }
+
+            $grouped[$pid]['lines'][] = array(
+                'propaldet_id'     => (int) $obj->propaldet_id,
+                'fk_product'       => $fk_prod,
+                'rang'             => (int) $obj->rang,
+                'product_type'     => $ptype,
+                'is_title'         => $is_title,
+                'is_subtotal'      => $is_subtotal,
+                'is_text'          => $is_text,
+                'level'            => $line_level,
+                'title_text'       => $title_text,
+                'prod_ref'         => (string) ($obj->prod_ref ?? ''),
+                'prod_label'       => (string) ($obj->prod_label ?? ''),
+                'description'      => $raw_desc !== '' ? $raw_desc : $raw_label,
+                'qty'              => $qty_val,
+                'subprice'         => $pu_val,
+                'total_ht'         => $tot_val,
+                'current_linktask' => (int) $obj->current_linktask,
+            );
         }
 
-        usort($lines, static fn(stdClass $a, stdClass $b): int => ($a->datep <=> $b->datep) * -1 ?: strcmp((string) $b->propal_ref, (string) $a->propal_ref) ?: ($a->rang <=> $b->rang));
-        return $lines;
+        return $grouped;
     }
 
     /** @return stdClass[] */

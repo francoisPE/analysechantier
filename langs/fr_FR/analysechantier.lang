@@ -172,3 +172,7 @@ NoAnomalyDetected = Aucune anomalie détectée (tous les chantiers sont conforme
 
 ColOtherTier = Autre tiers
 ColTabFacOtherTier = Depuis FAC autre tiers
+
+DevisTachesTitle = Ventilation des lignes de devis par tâche
+DescriptionSection = Description / Section
+AssignWholeQuote = Tâche pour tout le devis
