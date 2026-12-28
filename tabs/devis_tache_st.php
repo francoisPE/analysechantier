@@ -114,8 +114,7 @@ if (empty($propals)) {
 
         // Bandeau complet du devis sticky en entier
         print '<div class="ac-quote-sticky-head" data-propal-id="'.$pid.'" style="background:#ffffff; border-bottom:1px solid #ccc; padding-top:6px;">';
-        print '<div style="margin-bottom:6px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">';
-        print '<div>';
+        print '<div style="margin-bottom:6px;">';
         print '<a href="'.DOL_URL_ROOT.'/comm/propal/card.php?id='.$pid.'" target="_blank"><strong>'.dol_escape_htmltag($prop['ref']).'</strong></a>';
         if (!empty($prop['ref_client'])) {
             print ' <span class="opacitymedium">('.dol_escape_htmltag($prop['ref_client']).')</span>';
@@ -124,16 +123,6 @@ if (empty($propals)) {
             print ' — '.$prop['statut_html'];
         }
         print ' — <strong>'.price($prop['total_ht']).' € HT</strong>';
-        print '</div>';
-
-        if ($can_write) {
-            print '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">';
-            print '<span class="opacitymedium small">'.$langs->trans('AssignWholeQuote').' :</span>';
-            print $form->selectarray('bulk_propal_'.$pid, $tasks_options, 0, 0, 0, 0, 'data-propal-id="'.$pid.'"', 0, 0, 0, '', 'flat minwidth175 ac-bulk-propal-select');
-            print '<span class="opacitymedium small">'.$langs->trans('AssignWholeQuoteSt').' :</span>';
-            print $form->selectarray('bulk_propal_st_'.$pid, $st_options, 0, 0, 0, 0, 'data-propal-id="'.$pid.'"', 0, 0, 0, '', 'flat minwidth175 ac-bulk-propal-st-select');
-            print '</div>';
-        }
         print '</div>';
 
         print '<table class="noborder centpercent ac-propal-head-table" style="margin-bottom:0; width:100%; table-layout:fixed;">';
@@ -145,7 +134,15 @@ if (empty($propals)) {
         print '<col style="width:20%;">';
         print '<col style="width:20%;">';
         print '</colgroup>';
-        print '<thead><tr class="liste_titre">';
+        print '<thead>';
+        if ($can_write) {
+            print '<tr class="oddeven" style="background:#f8f9fa;">';
+            print '<td colspan="4" class="right opacitymedium small" style="padding:5px 10px;"><strong>'.$langs->trans('AssignWholeQuote').' / '.$langs->trans('AssignWholeQuoteSt').' :</strong></td>';
+            print '<td style="padding:4px 6px;">'.$form->selectarray('bulk_propal_'.$pid, $tasks_options, 0, 0, 0, 0, 'data-propal-id="'.$pid.'"', 0, 0, 0, '', 'flat widthcentpercentminusx ac-bulk-propal-select').'</td>';
+            print '<td style="padding:4px 6px;">'.$form->selectarray('bulk_propal_st_'.$pid, $st_options, 0, 0, 0, 0, 'data-propal-id="'.$pid.'"', 0, 0, 0, '', 'flat widthcentpercentminusx ac-bulk-propal-st-select').'</td>';
+            print '</tr>';
+        }
+        print '<tr class="liste_titre">';
         print '<th>'.$langs->trans('DescriptionSection').'</th>';
         print '<th class="right">'.$langs->trans('Qty').'</th>';
         print '<th class="right">'.$langs->trans('UnitPriceHT').'</th>';

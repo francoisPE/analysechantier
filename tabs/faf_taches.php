@@ -190,8 +190,7 @@ if (empty($invoices)) {
 
         // Bandeau complet de la facture fournisseur sticky en entier
         print '<div class="ac-faf-sticky-head" data-faf-id="'.$fid.'" style="background:#ffffff; border-bottom:1px solid #ccc; padding-top:6px;">';
-        print '<div style="margin-bottom:6px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">';
-        print '<div>';
+        print '<div style="margin-bottom:6px;">';
         print '<a href="'.$faf_url.'" target="_blank"><strong>'.dol_escape_htmltag($inv['ref']).'</strong></a>';
         if (!empty($inv['soc_nom'])) {
             print ' — <strong>'.dol_escape_htmltag($inv['soc_nom']).'</strong>';
@@ -203,14 +202,6 @@ if (empty($invoices)) {
         print ' — <strong>'.price($inv['total_ht']).' € HT</strong>';
         print '</div>';
 
-        if ($can_write) {
-            print '<div style="display:flex; align-items:center; gap:6px;">';
-            print '<span class="opacitymedium small">'.$langs->trans('AssignWholeInvoice').' :</span>';
-            print $form->selectarray('bulk_faf_'.$fid, $tasks_options, 0, 0, 0, 0, 'data-faf-id="'.$fid.'"', 0, 0, 0, '', 'flat minwidth200 ac-bulk-faf-select');
-            print '</div>';
-        }
-        print '</div>';
-
         print '<table class="noborder centpercent ac-faf-head-table" style="margin-bottom:0; width:100%; table-layout:fixed;">';
         print '<colgroup>';
         print '<col style="width:11%;">';
@@ -218,7 +209,14 @@ if (empty($invoices)) {
         print '<col style="width:12%;">';
         print '<col style="width:26%;">';
         print '</colgroup>';
-        print '<thead><tr class="liste_titre">';
+        print '<thead>';
+        if ($can_write) {
+            print '<tr class="oddeven" style="background:#f8f9fa;">';
+            print '<td colspan="3" class="right opacitymedium small" style="padding:5px 10px;"><strong>'.$langs->trans('AssignWholeInvoice').' :</strong></td>';
+            print '<td style="padding:4px 6px;">'.$form->selectarray('bulk_faf_'.$fid, $tasks_options, 0, 0, 0, 0, 'data-faf-id="'.$fid.'"', 0, 0, 0, '', 'flat widthcentpercentminusx ac-bulk-faf-select').'</td>';
+            print '</tr>';
+        }
+        print '<tr class="liste_titre">';
         print '<th>'.$langs->trans("AccountCol").'</th>';
         print '<th>'.$langs->trans("Description").'</th>';
         print '<th class="right">'.$langs->trans("TotalHT").'</th>';

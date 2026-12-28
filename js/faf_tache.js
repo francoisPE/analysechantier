@@ -1,19 +1,19 @@
 jQuery(document).ready(function($) {
-    // 1. CSS strict identique à devis_tache.js
+    // 1. CSS strict identique à devis_tache.js (en-tête et corps)
     if ($('#ac-faf-tache-css').length === 0) {
         $('<style id="ac-faf-tache-css">'
             + '.ac-faf-table, .ac-faf-head-table { width: 100% !important; table-layout: fixed !important; }'
-            + '.ac-faf-table td, .ac-faf-head-table th { box-sizing: border-box; }'
-            + '.ac-faf-table .select2-container { width: 100% !important; max-width: 100% !important; min-width: 0 !important; display: block !important; }'
-            + '.ac-faf-table .select2-selection--single { width: 100% !important; overflow: hidden !important; }'
-            + '.ac-faf-table .select2-selection__rendered { display: block !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; padding-right: 22px !important; }'
+            + '.ac-faf-table td, .ac-faf-head-table th, .ac-faf-head-table td { box-sizing: border-box; }'
+            + '.ac-faf-table .select2-container, .ac-faf-head-table .select2-container { width: 100% !important; max-width: 100% !important; min-width: 0 !important; display: block !important; }'
+            + '.ac-faf-table .select2-selection--single, .ac-faf-head-table .select2-selection--single { width: 100% !important; overflow: hidden !important; }'
+            + '.ac-faf-table .select2-selection__rendered, .ac-faf-head-table .select2-selection__rendered { display: block !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; padding-right: 22px !important; }'
             + '.ac-faf-sticky-head.is-pinned { position: fixed !important; z-index: 150 !important; box-shadow: 0 3px 6px rgba(0,0,0,0.12); }'
             + '</style>'
         ).appendTo('head');
     }
 
     setTimeout(function() {
-        $('.ac-faf-table .select2-container').css({ 'width': '100%', 'max-width': '100%' });
+        $('.ac-faf-table .select2-container, .ac-faf-head-table .select2-container').css({ 'width': '100%', 'max-width': '100%' });
     }, 150);
 
     // 2. Mesure exacte identique à devis_tache.js (#id-top + div.tabs)
@@ -63,7 +63,7 @@ jQuery(document).ready(function($) {
     syncStickyFafHeaders();
 
     // 4. Affectation en masse sur toute une facture fournisseur
-    $(document).on('change', '.ac-bulk-faf-select', function() {
+    $(document).on('change', 'select.ac-bulk-faf-select', function() {
         var val = $(this).val();
         if (!val || val === '0') {
             return;

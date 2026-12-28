@@ -1,12 +1,12 @@
 jQuery(document).ready(function($) {
-    // 1. CSS strict pour empêcher Select2 de faire déborder les colonnes
+    // 1. CSS strict pour empêcher Select2 de faire déborder les colonnes (en-tête, corps et sticky)
     if ($('#ac-devis-tache-css').length === 0) {
         $('<style id="ac-devis-tache-css">'
             + '.ac-propal-table, .ac-propal-head-table, .ac-section-sticky-table { width: 100% !important; table-layout: fixed !important; margin: 0 !important; }'
-            + '.ac-propal-table td, .ac-propal-head-table th, .ac-section-sticky-table td { box-sizing: border-box; }'
-            + '.ac-propal-table .select2-container, .ac-section-sticky-table .select2-container { width: 100% !important; max-width: 100% !important; min-width: 0 !important; display: block !important; }'
-            + '.ac-propal-table .select2-selection--single, .ac-section-sticky-table .select2-selection--single { width: 100% !important; overflow: hidden !important; }'
-            + '.ac-propal-table .select2-selection__rendered, .ac-section-sticky-table .select2-selection__rendered { display: block !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; padding-right: 22px !important; }'
+            + '.ac-propal-table td, .ac-propal-head-table th, .ac-propal-head-table td, .ac-section-sticky-table td { box-sizing: border-box; }'
+            + '.ac-propal-table .select2-container, .ac-propal-head-table .select2-container, .ac-section-sticky-table .select2-container { width: 100% !important; max-width: 100% !important; min-width: 0 !important; display: block !important; }'
+            + '.ac-propal-table .select2-selection--single, .ac-propal-head-table .select2-selection--single, .ac-section-sticky-table .select2-selection--single { width: 100% !important; overflow: hidden !important; }'
+            + '.ac-propal-table .select2-selection__rendered, .ac-propal-head-table .select2-selection__rendered, .ac-section-sticky-table .select2-selection__rendered { display: block !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; padding-right: 22px !important; }'
             + '.ac-quote-sticky-head.is-pinned { position: fixed !important; z-index: 150 !important; box-shadow: 0 3px 6px rgba(0,0,0,0.12); }'
             + '.ac-section-sticky-bar { display: none; background: #dbe6f2; border-top: 1px solid #c3d3e6; font-weight: bold; }'
             + '</style>'
@@ -14,7 +14,7 @@ jQuery(document).ready(function($) {
     }
 
     setTimeout(function() {
-        $('.ac-propal-table .select2-container').css({ 'width': '100%', 'max-width': '100%' });
+        $('.ac-propal-table .select2-container, .ac-propal-head-table .select2-container').css({ 'width': '100%', 'max-width': '100%' });
     }, 150);
 
     // Applique une valeur à toutes les lignes d'une section (et ses sous-sections)
@@ -54,7 +54,6 @@ jQuery(document).ready(function($) {
         $clone.val('0');
         return $clone.prop('outerHTML');
     }
-
     // Ajoute le bandeau sticky de section (Titre + Sélecteur Tâche + Sélecteur ST)
     $('.ac-quote-wrapper').each(function() {
         var $wrap = $(this);
@@ -85,6 +84,7 @@ jQuery(document).ready(function($) {
         }
         return Math.round(bottom);
     }
+
     function syncStickyQuoteHeaders() {
         var stickyTop = getDolibarrHeaderBottom();
 
@@ -117,7 +117,6 @@ jQuery(document).ready(function($) {
                         activeTitles.push({ id: secId, lvl: lvl, txt: txt, valT: curT, valS: curS });
                     }
                 });
-
                 if (activeTitles.length > 0) {
                     var lastSec    = activeTitles[activeTitles.length - 1];
                     var breadcrumb = activeTitles.map(function(item) { return item.txt; }).join(' › ');
@@ -155,33 +154,43 @@ jQuery(document).ready(function($) {
     syncStickyQuoteHeaders();
 
     // Affectation en masse Tâche / ST sur tout un devis
-    $(document).on('change', '.ac-bulk-propal-select', function() {
+    $(document).on('change', 'select.ac-bulk-propal-select', function() {
         var val = $(this).val();
         if (!val || val === '0') return;
-        $('.ac-propal-table[data-propal-id="' + $(this).attr('data-propal-id') + '"] select.ac-line-task-select').val(val).trigger('change');
-    });
-    $(document).on('change', '.ac-bulk-propal-st-select', function() {
-        var val = $(this).val();
-        if (!val || val === '0') return;
-        $('.ac-propal-table[data-propal-id="' + $(this).attr('data-propal-id') + '"] select.ac-line-st-select').val(val).trigger('change');
+        var pid = $(this).attr('data-propal-id');
+        $('.ac-propal-table[data-propal-id="' + pid + '"] select.ac-line-task-select').each(function() {
+            $(this).val(val).trigger('change');
+        });
     });
 
-    // Affectation en masse Tâche / ST sur une section (depuis le tableau ou le bandeau sticky)
-    $(document).on('change', '.ac-bulk-section-select, .ac-sticky-section-select', function() {
+    $(document).on('change', 'select.ac-bulk-propal-st-select', function() {
+        var val = $(this).val();
+        if (!val || val === '0') return;
+        var pid = $(this).attr('data-propal-id');
+        $('.ac-propal-table[data-propal-id="' + pid + '"] select.ac-line-st-select').each(function() {
+            $(this).val(val).trigger('change');
+        });
+    });
+
+    // Affectation en masse Tâche / ST sur une section (depuis la ligne de titre ou le bandeau sticky)
+    $(document).on('change', 'select.ac-bulk-section-select, select.ac-sticky-section-select', function() {
         var val   = $(this).val();
         var secId = $(this).attr('data-section-id') || $(this).attr('data-active-section-id');
         if (!val || val === '0' || !secId) return;
+
         var $wrap = $(this).closest('.ac-quote-wrapper');
-        $wrap.find('select.ac-bulk-section-select[data-section-id="' + secId + '"]').val(val);
+        $wrap.find('select.ac-bulk-section-select[data-section-id="' + secId + '"]').val(val).trigger('change.select2');
         $wrap.find('select.ac-sticky-section-select[data-active-section-id="' + secId + '"]').val(val);
         applySelectToSection($wrap, secId, 'ac-line-task-select', val);
     });
-    $(document).on('change', '.ac-bulk-section-st-select, .ac-sticky-section-st-select', function() {
+
+    $(document).on('change', 'select.ac-bulk-section-st-select, select.ac-sticky-section-st-select', function() {
         var val   = $(this).val();
         var secId = $(this).attr('data-section-id') || $(this).attr('data-active-section-id');
         if (!val || val === '0' || !secId) return;
+
         var $wrap = $(this).closest('.ac-quote-wrapper');
-        $wrap.find('select.ac-bulk-section-st-select[data-section-id="' + secId + '"]').val(val);
+        $wrap.find('select.ac-bulk-section-st-select[data-section-id="' + secId + '"]').val(val).trigger('change.select2');
         $wrap.find('select.ac-sticky-section-st-select[data-active-section-id="' + secId + '"]').val(val);
         applySelectToSection($wrap, secId, 'ac-line-st-select', val);
     });
@@ -196,4 +205,3 @@ jQuery(document).ready(function($) {
         $('#ac-quicktask-drawer').hide();
     });
 });
-

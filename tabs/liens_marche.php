@@ -87,7 +87,7 @@ $renderDocRow = static function (object $doc, string $doc_type, array $commandes
     return $out;
 };
 
-$arrayofjs = array('/analysechantier/js/liens_marche.js');
+$arrayofjs = array('/custom/analysechantier/js/liens_marche.js');
 llxHeader('', $langs->trans("LiensDevisOsFac").' - '.$project->ref, '', '', 0, 0, $arrayofjs);
 
 $head = project_prepare_head($project);
@@ -107,8 +107,9 @@ print '<div id="ac-links-status-bar" class="opacitymedium" style="margin-bottom:
 print '<template id="ac-tpl-icon-linked">'.$icon_linked.'</template>';
 print '<template id="ac-tpl-icon-unlinked">'.$icon_unlinked.'</template>';
 
-print '<div id="ac-links-wrapper" data-ajax-url="'.$ajax_url.'" data-token="'.newToken().'" ...>';
+print '<div id="ac-links-wrapper"';
 print ' data-ajax-url="'.dol_escape_htmltag($ajax_url).'"';
+print ' data-token="'.newToken().'"';
 print ' data-msg-added="'.dol_escape_htmltag($langs->trans('LinkAddedMsg')).'"';
 print ' data-msg-removed="'.dol_escape_htmltag($langs->trans('LinkRemovedMsg')).'"';
 print ' data-msg-error="'.dol_escape_htmltag($langs->trans('LinkErrorMsg')).'">';
