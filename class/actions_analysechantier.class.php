@@ -21,31 +21,35 @@ class ActionsAnalyseChantier
             $project_id = (int) $parameters['object']->id;
 
             if ($project_id > 0 && isset($parameters['head']) && is_array($parameters['head'])) {
-                // 1. Compteur lignes de devis non affectees a une tache
-                $nb_dev = 0;
+                $ent = (int) $conf->entity;
+
+                // 1. Compteur lignes de devis (du tiers du projet) non affectées à une tâche
+                $nb_dev  = 0;
                 $sql_dev = "SELECT COUNT(pd.rowid) AS nb ";
                 $sql_dev .= "FROM ".MAIN_DB_PREFIX."propal p ";
+                $sql_dev .= "INNER JOIN ".MAIN_DB_PREFIX."projet proj ON proj.rowid = p.fk_projet ";
                 $sql_dev .= "INNER JOIN ".MAIN_DB_PREFIX."propaldet pd ON pd.fk_propal = p.rowid ";
                 $sql_dev .= "LEFT JOIN ".MAIN_DB_PREFIX."propaldet_extrafields pde ON pde.fk_object = pd.rowid ";
                 $sql_dev .= "WHERE p.fk_projet = ".$project_id." ";
-                $sql_dev .= "AND p.entity = ".((int) $conf->entity)." ";
+                $sql_dev .= "AND p.entity = ".$ent." ";
+                $sql_dev .= "AND proj.fk_soc > 0 AND p.fk_soc = proj.fk_soc ";
                 $sql_dev .= "AND pd.product_type IN (0, 1) ";
                 $sql_dev .= "AND (pde.linktask IS NULL OR pde.linktask = 0)";
 
-                $res_dev = $this->db->query($sql_dev);
+                $res_dev = $this->db->query($sql_dev, 1);
                 if ($res_dev) {
                     $nb_dev = (int) $this->db->fetch_object($res_dev)->nb;
                 }
 
                 // 2. Compteur lignes d'achats fournisseurs orphelines sur ce projet (via vue unique)
-                $nb_faf = 0;
+                $nb_faf  = 0;
                 $sql_faf = "SELECT COUNT(fafdet) AS nb ";
                 $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task ";
                 $sql_faf .= "WHERE projet = ".$project_id." ";
                 $sql_faf .= "AND statut_lien = 'ORPHELIN' ";
-                $sql_faf .= "AND entity = ".((int) $conf->entity);
+                $sql_faf .= "AND entity = ".$ent;
 
-                $res_faf = $this->db->query($sql_faf);
+                $res_faf = $this->db->query($sql_faf, 1);
                 if ($res_faf) {
                     $nb_faf = (int) $this->db->fetch_object($res_faf)->nb;
                 }

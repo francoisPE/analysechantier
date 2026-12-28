@@ -14,16 +14,17 @@ class AnalyseChantierRecap
     {
         $zero = array_fill_keys($months, 0.0);
         return array(
-            'fac'          => $zero,
-            'penalite'     => $zero,
-            'revision'     => $zero,
-            'rg'           => $zero,
-            'cie'          => $zero,
-            'wec_fae'      => $zero,
-            'heures'       => $zero,
-            'cout_mo'      => $zero,
-            'faf_products' => array(),
-            'alerts'       => array(),
+            'fac'             => $zero,
+            'cotraitance_fac' => $zero,
+            'penalite'        => $zero,
+            'revision'        => $zero,
+            'rg'              => $zero,
+            'cie'             => $zero,
+            'wec_fae'         => $zero,
+            'heures'          => $zero,
+            'cout_mo'         => $zero,
+            'faf_products'    => array(),
+            'alerts'          => array(),
         );
     }
 
@@ -50,24 +51,16 @@ class AnalyseChantierRecap
             if (!is_array($raw_tasks)) {
                 continue;
             }
-
             foreach ($raw_tasks as $t) {
                 $tObj = new Task($this->db);
-                if ($tObj->fetch((int) $t->id) <= 0) {
-                    continue;
-                }
+                if ($tObj->fetch((int) $t->id) <= 0) { continue; }
                 $times = $tObj->fetchTimeSpent();
-                if (!is_array($times)) {
-                    continue;
-                }
-
+                if (!is_array($times)) { continue; }
                 foreach ($times as $ts) {
                     $t_date = is_object($ts) ? $ts->task_date : $ts['task_date'];
                     $t_dur  = is_object($ts) ? $ts->task_duration : $ts['task_duration'];
                     $ym_t   = dol_print_date($t_date, '%Y-%m');
-                    if (!isset($months_set[$ym_t])) {
-                        continue;
-                    }
+                    if (!isset($months_set[$ym_t])) { continue; }
 
                     $this->ensureRollingProject($projets, $pid, $proj->ref, $proj->title, $months);
                     $h    = ((float) $t_dur) / 3600.0;
@@ -85,55 +78,41 @@ class AnalyseChantierRecap
     /** @return array<string, mixed> */
     public function getRollingMonthsReport(string $end_ym, int $nb_prev_months = 6, int $project_id = 0): array
     {
-        global $conf;
+        global $conf, $langs;
+        $langs->load('analysechantier@analysechantier');
 
         $months = $this->parent->calcul->buildMonthsWindow($end_ym, $nb_prev_months, true);
         if (empty($months)) {
             $months = array(dol_print_date(dol_now(), '%Y-%m'));
         }
+        $ent          = (int) $conf->entity;
         $in_months    = "'".implode("','", array_map(fn(string $m): string => $this->db->escape($m), $months))."'";
         $synthese     = $this->initRollingBlock($months);
         $projets      = array();
         $faf_products = array();
-        // 1. FAC & Spéciaux
-        $sql_fac = "SELECT projet, projet_ref, projet_titre, mois, facdet, fac_type, account_number, statut_lien, total_ht FROM ".MAIN_DB_PREFIX."an_facdet_task ";
-        $sql_fac .= "WHERE mois IN (".$in_months.") AND entity = ".((int) $conf->entity);
-        if ($project_id > 0) {
-            $sql_fac .= " AND projet = ".$project_id;
-        }
+        $active_ym    = array();
+        // 1. Collecte des couples (projet, mois) actifs et alertes orphelines sur la fenêtre glissante
+        $sql_fac  = "SELECT projet, projet_ref, projet_titre, mois, is_same_tier, statut_lien FROM ".MAIN_DB_PREFIX."an_facdet_task ";
+        $sql_fac .= "WHERE mois IN (".$in_months.") AND entity = ".$ent;
+        if ($project_id > 0) { $sql_fac .= " AND projet = ".$project_id; }
         $res_fac = $this->db->query($sql_fac);
         if ($res_fac) {
             while ($obj = $this->db->fetch_object($res_fac)) {
-                $pid  = (int) $obj->projet;
-                $ym   = (string) $obj->mois;
-                $acc  = (string) $obj->account_number;
-                $net  = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
-                $spec = $this->parent->getFacSpecialType($acc);
-
+                $pid = (int) $obj->projet;
+                if ($pid > 0 && (int) $obj->is_same_tier !== 1) { continue; }
+                $ym = (string) $obj->mois;
                 $this->ensureRollingProject($projets, $pid, $obj->projet_ref, $obj->projet_titre, $months);
+                $active_ym[$pid][$ym] = true;
                 if ($obj->statut_lien === 'ORPHELIN') {
                     $projets[$pid]['data']['alerts'][$ym]['has_alert_fac'] = true;
-                }
-
-                if ($spec !== null) {
-                    $synthese[$spec][$ym]               += $net;
-                    $projets[$pid]['data'][$spec][$ym]  += $net;
-                } elseif (str_starts_with($acc, '7')) {
-                    $synthese['fac'][$ym]               += $net;
-                    $projets[$pid]['data']['fac'][$ym]  += $net;
                 }
             }
         }
 
-        // 2. FAF, Cotraitance & CIE achats
-        global $langs;
-        $langs->load('analysechantier@analysechantier');
-
-        $sql_faf = "SELECT projet, projet_ref, projet_titre, mois, prod_id, prod_ref, prod_label, account_number, statut_lien, total_ht FROM ".MAIN_DB_PREFIX."an_fafdet_task ";
-        $sql_faf .= "WHERE mois IN (".$in_months.") AND entity = ".((int) $conf->entity);
-        if ($project_id > 0) {
-            $sql_faf .= " AND projet = ".$project_id;
-        }
+        // 2. Achats FAF par produit + détection des mois actifs achats
+        $sql_faf  = "SELECT projet, projet_ref, projet_titre, mois, prod_id, prod_ref, prod_label, account_number, statut_lien, total_ht ";
+        $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE mois IN (".$in_months.") AND entity = ".$ent;
+        if ($project_id > 0) { $sql_faf .= " AND projet = ".$project_id; }
         $res_faf = $this->db->query($sql_faf);
         if ($res_faf) {
             while ($obj = $this->db->fetch_object($res_faf)) {
@@ -143,28 +122,15 @@ class AnalyseChantierRecap
                 $net = (float) $obj->total_ht;
 
                 $this->ensureRollingProject($projets, $pid, $obj->projet_ref, $obj->projet_titre, $months);
+                $active_ym[$pid][$ym] = true;
                 if ($obj->statut_lien === 'ORPHELIN') {
                     $projets[$pid]['data']['alerts'][$ym]['has_alert_faf'] = true;
                 }
 
-                if ($this->parent->isCotraitanceAccount($acc)) {
-                    $synthese['fac'][$ym]              -= $net;
-                    $projets[$pid]['data']['fac'][$ym] -= $net;
-                } elseif ($this->parent->getFacSpecialType($acc) === 'cie') {
-                    $synthese['cie'][$ym]              += $net;
-                    $projets[$pid]['data']['cie'][$ym] += $net;
-                } elseif (str_starts_with($acc, '6')) {
+                if (!$this->parent->isCotraitanceAccount($acc) && $this->parent->getFacSpecialType($acc) !== 'cie' && str_starts_with($acc, '6')) {
                     $fk_prod = (int) ($obj->prod_id ?? 0);
-                    if ($fk_prod > 0) {
-                        $pkey   = 'P_'.$fk_prod;
-                        $plabel = trim(($obj->prod_ref ?? '').' - '.($obj->prod_label ?? ''), ' -');
-                        if ($plabel === '') {
-                            $plabel = 'Produit #'.$fk_prod;
-                        }
-                    } else {
-                        $pkey   = 'P_LIBRE';
-                        $plabel = $langs->trans('PurchasesWithoutProduct');
-                    }
+                    $pkey    = ($fk_prod > 0) ? 'P_'.$fk_prod : 'P_LIBRE';
+                    $plabel  = ($fk_prod > 0) ? (trim(($obj->prod_ref ?? '').' - '.($obj->prod_label ?? ''), ' -') ?: 'Produit #'.$fk_prod) : $langs->trans('PurchasesWithoutProduct');
 
                     $faf_products[$pkey] = $plabel;
                     if (!isset($synthese['faf_products'][$pkey])) {
@@ -179,8 +145,37 @@ class AnalyseChantierRecap
             }
         }
 
-        // 3. Wec / FAE & Temps / Main-d'œuvre
-        $this->parent->calcul->loadRollingWecFaeData($synthese, $projets, $months, $project_id);
+        // 3. Alimentation unifiée via AnalyseChantierCategorie ($this->parent->categorie)
+        $cat = $this->parent->categorie;
+        foreach ($active_ym as $pid => $ym_list) {
+            foreach (array_keys($ym_list) as $ym) {
+                $v_fac = round($cat->calcDispFac($pid, $ym)['total'] + $cat->calcOrphFac($pid, $ym)['total'] + $cat->calcCotraitanceFaf($pid, $ym)['total'], 2);
+                $v_ctf = $cat->calcCotraitanceFac($pid, $ym)['total'];
+                $v_pen = $cat->calcPenalite($pid, $ym)['total'];
+                $v_rev = $cat->calcRevision($pid, $ym)['total'];
+                $v_rg  = $cat->calcRg($pid, $ym)['total'];
+                $v_cie = $cat->calcCie($pid, $ym)['total'];
+                $v_wec = $cat->calcWecFae($pid, $ym)['total'];
+
+                $synthese['fac'][$ym]             += $v_fac;
+                $synthese['cotraitance_fac'][$ym] += $v_ctf;
+                $synthese['penalite'][$ym]        += $v_pen;
+                $synthese['revision'][$ym]        += $v_rev;
+                $synthese['rg'][$ym]              += $v_rg;
+                $synthese['cie'][$ym]             += $v_cie;
+                $synthese['wec_fae'][$ym]         += $v_wec;
+
+                $projets[$pid]['data']['fac'][$ym]             += $v_fac;
+                $projets[$pid]['data']['cotraitance_fac'][$ym] += $v_ctf;
+                $projets[$pid]['data']['penalite'][$ym]        += $v_pen;
+                $projets[$pid]['data']['revision'][$ym]        += $v_rev;
+                $projets[$pid]['data']['rg'][$ym]              += $v_rg;
+                $projets[$pid]['data']['cie'][$ym]             += $v_cie;
+                $projets[$pid]['data']['wec_fae'][$ym]         += $v_wec;
+            }
+        }
+
+        // 4. Temps / Main-d'œuvre
         $this->loadRollingLaborData($synthese, $projets, $months, $project_id);
 
         asort($faf_products);
@@ -190,28 +185,21 @@ class AnalyseChantierRecap
 
         return array('months' => $months, 'synthese' => $synthese, 'projets' => $projets, 'faf_products' => $faf_products);
     }
-    /**
-     * Charge les lignes de devis d'un projet (hors titres/sous-totaux) avec le tiers associé,
-     * séparées entre devis non affectés et devis affectés par tâche.
-     *
-     * @return array{devis_unassigned: stdClass[], devis_by_task: array<int, stdClass[]>}
-     */
+    /** @return array{devis_unassigned: stdClass[], devis_by_task: array<int, stdClass[]>} */
     private function loadProjectQuotesByTask(int $project_id, int $nb_project_tasks = 0, ?int $unique_task_id = null): array
     {
         global $conf;
-
         $devis_unassigned = array();
         $devis_by_task    = array();
-
-        if ($project_id <= 0) {
+        if (empty($project_id)) {
             return array('devis_unassigned' => $devis_unassigned, 'devis_by_task' => $devis_by_task);
         }
 
-        $sql = "SELECT p.rowid AS propal_id, p.ref AS propal_ref, p.ref_client AS propal_ref_client, ";
+        $ent  = (int) $conf->entity;
+        $sql  = "SELECT p.rowid AS propal_id, p.ref AS propal_ref, p.ref_client AS propal_ref_client, ";
         $sql .= "p.fk_statut AS propal_statut, p.fk_soc AS propal_socid, soc.nom AS propal_socname, ";
         $sql .= "pd.rowid AS propaldet_id, pd.rang, pd.product_type, pd.special_code, ";
-        $sql .= "pd.description, pd.qty, pd.subprice, pd.total_ht, ";
-        $sql .= "prod.ref AS prod_ref, prod.label AS prod_label, ";
+        $sql .= "pd.description, pd.qty, pd.subprice, pd.total_ht, prod.ref AS prod_ref, prod.label AS prod_label, ";
         $sql .= "COALESCE(pde.linktask, 0) AS raw_linktask ";
         $sql .= "FROM ".MAIN_DB_PREFIX."propal p ";
         $sql .= "INNER JOIN ".MAIN_DB_PREFIX."propaldet pd ON pd.fk_propal = p.rowid ";
@@ -219,17 +207,13 @@ class AnalyseChantierRecap
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."societe soc ON soc.rowid = p.fk_soc ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."propaldet_extrafields pde ON pde.fk_object = pd.rowid ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = pd.fk_product ";
-        $sql .= "WHERE p.fk_projet = ".$project_id." ";
-        $sql .= "WHERE p.fk_projet = ".$project_id." ";
-        $sql .= "AND p.entity = ".((int) $conf->entity)." ";
-        $sql .= "AND pd.product_type IN (0, 1) ";
+        $sql .= "WHERE p.fk_projet = ".$project_id." AND p.entity = ".$ent." AND pd.product_type IN (0, 1) ";
         $sql .= "ORDER BY (CASE WHEN p.fk_soc = proj.fk_soc THEN 0 ELSE 1 END) ASC, soc.nom ASC, p.ref ASC, pd.rang ASC, pd.rowid ASC";
 
         $res = $this->db->query($sql);
         if ($res) {
             while ($obj = $this->db->fetch_object($res)) {
                 $raw_tid = (int) $obj->raw_linktask;
-
                 if ($raw_tid === 0 && $nb_project_tasks === 1 && $unique_task_id !== null && $unique_task_id > 0) {
                     $obj->raw_linktask = $unique_task_id;
                     $devis_by_task[$unique_task_id][] = $obj;
@@ -240,15 +224,16 @@ class AnalyseChantierRecap
                 }
             }
         }
-
         return array('devis_unassigned' => $devis_unassigned, 'devis_by_task' => $devis_by_task);
     }
+
     /** @return array<string, mixed> */
     public function getProjectRecapWithToBeDone(int $project_id, string $end_ym, int $nb_prev_months = 6): array
     {
         global $conf, $langs;
         $langs->load('analysechantier@analysechantier');
 
+        $ent        = (int) $conf->entity;
         $months     = $this->parent->calcul->buildMonthsWindow($end_ym, $nb_prev_months, false);
         $months_set = array_flip($months);
         $first_ym   = end($months) ?: $end_ym;
@@ -260,9 +245,7 @@ class AnalyseChantierRecap
         $task_static = new Task($this->db);
         $raw_tasks   = $task_static->getTasksArray(null, null, $project_id);
         if (is_array($raw_tasks)) {
-            foreach ($raw_tasks as $t) {
-                $tasks_list[(int) $t->id] = trim($t->ref.' - '.$t->label);
-            }
+            foreach ($raw_tasks as $t) { $tasks_list[(int) $t->id] = trim($t->ref.' - '.$t->label); }
         }
         $nb_tasks       = count($tasks_list);
         $unique_task_id = ($nb_tasks === 1) ? (int) array_key_first($tasks_list) : null;
@@ -281,7 +264,6 @@ class AnalyseChantierRecap
             $heures_tsk[$tid_init] = $initHours();
         }
 
-        // 1. Heures passées par tâche
         if (is_array($raw_tasks)) {
             foreach ($raw_tasks as $t) {
                 $tid  = (int) $t->id;
@@ -294,21 +276,19 @@ class AnalyseChantierRecap
                     $t_dur  = is_object($ts) ? $ts->task_duration : $ts['task_duration'];
                     $h      = ((float) $t_dur) / 3600.0;
                     $ym_t   = dol_print_date($t_date, '%Y-%m');
-
-                    $heures_all['cumul_total']        += $h;
-                    $heures_tsk[$tid]['cumul_total']  += $h;
+                    $heures_all['cumul_total']       += $h;
+                    $heures_tsk[$tid]['cumul_total'] += $h;
                     if (isset($months_set[$ym_t])) {
                         $heures_all['months'][$ym_t]       += $h;
                         $heures_tsk[$tid]['months'][$ym_t] += $h;
                     } elseif ($ym_t < $first_ym) {
-                        $heures_all['avant_debut']         += $h;
-                        $heures_tsk[$tid]['avant_debut']   += $h;
+                        $heures_all['avant_debut']       += $h;
+                        $heures_tsk[$tid]['avant_debut'] += $h;
                     }
                 }
             }
         }
 
-        // 2. Budget débours devis (llx_propaldetdet) -> valeur plancher par défaut
         $deb_budget = $this->parent->debours->getProjectBudgetFromPropalDetDet($project_id, $nb_tasks, $unique_task_id);
         foreach ($deb_budget['by_task'] as $tid => $prods) {
             if (!isset($tasks_list[$tid])) { $tid = -1; }
@@ -322,15 +302,15 @@ class AnalyseChantierRecap
                 $by_task[$tid][$pkey]['budget'] += $amt;
             }
         }
-        // 3. Achats FAF & CIE (validés, brouillons, acomptes)
-        $sql_faf = "SELECT f.rowid AS faf_id, f.type AS faf_type, f.fk_statut, f.datef, DATE_FORMAT(f.datef, '%Y-%m') AS mois, ";
+
+        $sql_faf  = "SELECT f.rowid AS faf_id, f.type AS faf_type, f.fk_statut, f.datef, DATE_FORMAT(f.datef, '%Y-%m') AS mois, ";
         $sql_faf .= "fd.rowid AS fafdet_id, fd.fk_product, fd.fk_code_ventilation, fd.product_type, fd.total_ht, fd.fk_remise_except, ";
         $sql_faf .= "prod.ref AS prod_ref, prod.label AS prod_label, COALESCE(fde.linktask, 0) AS raw_linktask ";
         $sql_faf .= "FROM ".MAIN_DB_PREFIX."facture_fourn f ";
         $sql_faf .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det fd ON fd.fk_facture_fourn = f.rowid ";
         $sql_faf .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn_det_extrafields fde ON fde.fk_object = fd.rowid ";
         $sql_faf .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = fd.fk_product ";
-        $sql_faf .= "WHERE f.fk_projet = ".$project_id." AND f.entity = ".((int) $conf->entity);
+        $sql_faf .= "WHERE f.fk_projet = ".$project_id." AND f.entity = ".$ent;
         $res_faf = $this->db->query($sql_faf);
         if ($res_faf) {
             while ($obj = $this->db->fetch_object($res_faf)) {
@@ -338,15 +318,13 @@ class AnalyseChantierRecap
                 if (!empty($obj->fk_remise_except) && (int) $obj->fk_remise_except > 0) { continue; }
                 $acc = $this->parent->resolveLineAccountNumber($obj, 'buy');
                 if ($this->parent->isCotraitanceAccount($acc)) { continue; }
-
                 $is_cie = ($this->parent->getFacSpecialType($acc) === 'cie');
                 if (!$is_cie && !str_starts_with($acc, '6')) { continue; }
 
                 $fk_prod = (int) ($obj->fk_product ?? 0);
                 $pkey    = $is_cie ? 'Z_CIE' : (($fk_prod > 0) ? 'P_'.$fk_prod : 'P_LIBRE');
                 $plabel  = $is_cie ? 'CIE' : (($fk_prod > 0) ? trim(($obj->prod_ref ?? '').' - '.($obj->prod_label ?? ''), ' -') : $langs->trans('PurchasesWithoutProduct'));
-
-                $tid = (int) $obj->raw_linktask;
+                $tid     = (int) $obj->raw_linktask;
                 if ($tid === 0) { $tid = ($nb_tasks === 1 && $unique_task_id !== null) ? $unique_task_id : -1; }
                 if (!isset($tasks_list[$tid])) { $tid = -1; }
 
@@ -377,7 +355,6 @@ class AnalyseChantierRecap
             }
         }
 
-        // 4. Plafonds surchargés (llx_an_debours) et calcul du Reste à faire
         $deb_by_task_prod = array();
         foreach ($this->parent->debours->fetchAll('', '', 0, 0, array('fk_projet' => $project_id)) as $deb) {
             $tid  = isset($tasks_list[(int) $deb->fk_task]) ? (int) $deb->fk_task : -1;
@@ -394,27 +371,25 @@ class AnalyseChantierRecap
             }
             $catalog[$tid][$pkey] = $catalog[0][$pkey];
 
-            if (!isset($complet[$pkey])) { $complet[$pkey] = $initRow(); }
-            if (!isset($by_task[$tid][$pkey])) { $by_task[$tid][$pkey] = $initRow(); }
-
-            if (!isset($deb_by_task_prod[$tid][$pkey])) {
-                $deb_by_task_prod[$tid][$pkey] = 0.0;
+            if (!isset($complet[$pkey])) {
+                $complet[$pkey] = $initRow();
             }
-            $deb_by_task_prod[$tid][$pkey] += $amt;
+            if (!isset($by_task[$tid][$pkey])) {
+                $by_task[$tid][$pkey] = $initRow();
+            }
+
+            $deb_by_task_prod[$tid][$pkey] = ($deb_by_task_prod[$tid][$pkey] ?? 0.0) + $amt;
         }
 
         foreach ($by_task as $tid => &$prods) {
             foreach ($prods as $pkey => &$row) {
                 $faf_val    = (float) $row['cumul_total'];
                 $budget_val = (float) $row['budget'];
+                $raf_val    = isset($deb_by_task_prod[$tid][$pkey])
+                    ? round($deb_by_task_prod[$tid][$pkey] - $faf_val, 2)
+                    : (($faf_val < $budget_val) ? round($budget_val - $faf_val, 2) : 0.0);
 
-                if (isset($deb_by_task_prod[$tid][$pkey])) {
-                    $raf_val = round($deb_by_task_prod[$tid][$pkey] - $faf_val, 2);
-                } else {
-                    $raf_val = ($faf_val < $budget_val) ? round($budget_val - $faf_val, 2) : 0.0;
-                }
-
-                $row['raf'] = $raf_val;
+                $row['raf']             = $raf_val;
                 $complet[$pkey]['raf'] += $raf_val;
             }
             unset($row);
@@ -423,7 +398,9 @@ class AnalyseChantierRecap
 
         asort($catalog[0]);
         foreach ($catalog as $tid_k => &$cat_items) {
-            if ($tid_k !== 0) { asort($cat_items); }
+            if ($tid_k !== 0) {
+                asort($cat_items);
+            }
         }
         unset($cat_items);
 
@@ -445,28 +422,27 @@ class AnalyseChantierRecap
             'market_values'    => $market_values,
         );
     }
-    /**
-     * Enregistre en base (llx_an_debours) le plafond cible (Somme FAF + Reste à faire saisi)
-     * lorsque celui-ci diffère du débours devis par défaut (y compris si FAF + RAF < Débours).
-     */
+
     public function saveProjectToBeDone(int $project_id, array $raf_data): int
     {
         global $user, $conf;
-        if ($project_id <= 0) { return 0; }
+        if (empty($project_id)) {
+            return 0;
+        }
+        $ent = (int) $conf->entity;
 
         $task_static    = new Task($this->db);
         $raw_tasks      = $task_static->getTasksArray(null, null, $project_id);
         $nb_tasks       = is_array($raw_tasks) ? count($raw_tasks) : 0;
         $unique_task_id = ($nb_tasks === 1) ? (int) $raw_tasks[0]->id : null;
 
-        // 1. Cumul des FAF validés par tâche et produit
         $faf_cumul = array();
         $sql  = "SELECT f.rowid AS faf_id, f.type AS faf_type, fd.rowid AS fafdet_id, fd.fk_product, ";
         $sql .= "fd.fk_code_ventilation, fd.product_type, fd.total_ht, fd.fk_remise_except, COALESCE(fde.linktask, 0) AS raw_linktask ";
         $sql .= "FROM ".MAIN_DB_PREFIX."facture_fourn f ";
         $sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det fd ON fd.fk_facture_fourn = f.rowid ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn_det_extrafields fde ON fde.fk_object = fd.rowid ";
-        $sql .= "WHERE f.fk_projet = ".$project_id." AND f.entity = ".((int) $conf->entity)." AND f.fk_statut > 0 AND f.type != 3";
+        $sql .= "WHERE f.fk_projet = ".$project_id." AND f.entity = ".$ent." AND f.fk_statut > 0 AND f.type != 3";
 
         $res = $this->db->query($sql);
         if ($res) {
@@ -475,7 +451,6 @@ class AnalyseChantierRecap
                 if (!empty($obj->fk_remise_except) && (int) $obj->fk_remise_except > 0) { continue; }
                 $acc = $this->parent->resolveLineAccountNumber($obj, 'buy');
                 if ($this->parent->isCotraitanceAccount($acc)) { continue; }
-
                 $is_cie = ($this->parent->getFacSpecialType($acc) === 'cie');
                 if (!$is_cie && !str_starts_with($acc, '6')) { continue; }
 
@@ -485,27 +460,21 @@ class AnalyseChantierRecap
                 if ($tid === 0) {
                     $tid = ($nb_tasks === 1 && $unique_task_id !== null) ? $unique_task_id : -1;
                 }
-                if (!isset($faf_cumul[$tid][$pkey])) { $faf_cumul[$tid][$pkey] = 0.0; }
-                $faf_cumul[$tid][$pkey] += (float) $obj->total_ht;
+                $faf_cumul[$tid][$pkey] = ($faf_cumul[$tid][$pkey] ?? 0.0) + (float) $obj->total_ht;
             }
         }
 
-        // 2. Budget débours devis par tâche et produit (valeur mini par défaut)
         $deb_budget = $this->parent->debours->getProjectBudgetFromPropalDetDet($project_id, $nb_tasks, $unique_task_id);
         $budget_map = $deb_budget['by_task'];
-
-        // 3. Lignes existantes dans llx_an_debours
-        $existing = array();
+        $existing   = array();
         foreach ($this->parent->debours->fetchAll('', '', 0, 0, array('fk_projet' => $project_id)) as $deb) {
             $existing[((int) $deb->fk_task).'|'.((string) $deb->prod_key)] = $deb;
         }
 
-        // 4. Sauvegarde
         $saved = 0;
         foreach ($raf_data as $tid_raw => $prods) {
             $tid = (int) $tid_raw;
             if (!is_array($prods)) { continue; }
-
             foreach ($prods as $pkey => $raf_val_raw) {
                 $pkey        = (string) $pkey;
                 $raf_saisi   = ($raf_val_raw === '' || $raf_val_raw === null) ? 0.0 : (float) price2num($raf_val_raw);
@@ -523,7 +492,7 @@ class AnalyseChantierRecap
                     }
                 } elseif (abs($raf_saisi - $default_raf) >= 0.005) {
                     $deb            = new AnalyseChantierDebours($this->db);
-                    $deb->entity    = (int) $conf->entity;
+                    $deb->entity    = $ent;
                     $deb->fk_projet = $project_id;
                     $deb->fk_task   = $tid;
                     $deb->prod_key  = $pkey;
@@ -535,5 +504,4 @@ class AnalyseChantierRecap
 
         return $saved;
     }
-
 }

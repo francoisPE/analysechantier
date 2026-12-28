@@ -11,6 +11,7 @@ require_once DOL_DOCUMENT_ROOT.'/accountancy/class/accountingaccount.class.php';
 
 require_once __DIR__.'/analysechantier_debours.class.php';
 require_once __DIR__.'/analysechantier_calcul.class.php';
+require_once __DIR__.'/analysechantier_categorie.class.php';
 require_once __DIR__.'/analysechantier_controle.class.php';
 require_once __DIR__.'/analysechantier_recap.class.php';
 require_once __DIR__.'/analysechantier_dispatch.class.php';
@@ -20,30 +21,30 @@ class AnalyseChantier
     public DoliDB $db;
     public AnalyseChantierDebours $debours;
     public AnalyseChantierCalcul $calcul;
+    public AnalyseChantierCategorie $categorie;
     public AnalyseChantierControle $controle;
     public AnalyseChantierRecap $recap;
     public AnalyseChantierDispatch $dispatch;
 
     public function __construct(DoliDB $db)
     {
-        $this->db       = $db;
-        $this->debours  = new AnalyseChantierDebours($db);
-        $this->calcul   = new AnalyseChantierCalcul($this);
-        $this->controle = new AnalyseChantierControle($this);
-        $this->recap    = new AnalyseChantierRecap($this);
-        $this->dispatch = new AnalyseChantierDispatch($this);
+        $this->db        = $db;
+        $this->debours   = new AnalyseChantierDebours($db);
+        $this->calcul    = new AnalyseChantierCalcul($this);
+        $this->categorie = new AnalyseChantierCategorie($this);
+        $this->controle  = new AnalyseChantierControle($this);
+        $this->recap     = new AnalyseChantierRecap($this);
+        $this->dispatch  = new AnalyseChantierDispatch($this);
     }
 
     public function getSeuilEcart(): float
     {
-        $val = getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART', '0.01');
-        return (float) price2num($val);
+        return (float) price2num(getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART', '0.01'));
     }
 
     public function getCoutHoraireMoyen(): float
     {
-        $val = getDolGlobalString('ANALYSECHANTIER_COUTHORAIREMOYEN', '45');
-        return (float) price2num($val);
+        return (float) price2num(getDolGlobalString('ANALYSECHANTIER_COUTHORAIREMOYEN', '45'));
     }
 
     public function getHeuresParJour(): float
@@ -128,8 +129,6 @@ class AnalyseChantier
     /** @return array<int, string> */
     public function getProjectTasksOptions(int $project_id, string $empty_label = '-- Aucune --'): array
     {
-        global $langs;
-        $langs->load('analysechantier@analysechantier');
         $options     = array(0 => $empty_label, -1 => 'Hors tâche (Affecté directement au projet)');
         $task_static = new Task($this->db);
         $raw_tasks   = $task_static->getTasksArray(null, null, $project_id);
@@ -181,7 +180,7 @@ class AnalyseChantier
 
     public function getNetLineTotalHT(int $facdet_id, int $fac_type, float $raw_total_ht): float
     {
-        if ($facdet_id <= 0) {
+        if (empty($facdet_id)) {
             return ($fac_type === Facture::TYPE_CREDIT_NOTE && $raw_total_ht > 0.0) ? -$raw_total_ht : $raw_total_ht;
         }
 
@@ -221,7 +220,6 @@ class AnalyseChantier
         $net_cache[$facdet_id] = round($val, 2);
         return $net_cache[$facdet_id];
     }
-
     public function renderMarketLotsHeader(array $lots, array $totals): string
     {
         global $langs;
@@ -271,7 +269,7 @@ class AnalyseChantier
     }
 
     // Délégations façade vers les sous-classes spécialisées
-    public function getConsolidatedData(int $year, int $project_id = 0): array { return $this->controle->getConsolidatedData($year, $project_id); }
+    public function getConsolidatedData(int $year, int $project_id = 0, string $status_filter = ''): array { return $this->controle->getConsolidatedData($year, $project_id, $status_filter); }
     public function getControleDetails(string $type, int $projet_id, string $mois, ?int $task_id = null): array { return $this->controle->getControleDetails($type, $projet_id, $mois, $task_id); }
     public function getRollingMonthsReport(string $end_ym, int $nb_prev_months = 6, int $project_id = 0): array { return $this->recap->getRollingMonthsReport($end_ym, $nb_prev_months, $project_id); }
     public function getProjectRecapWithToBeDone(int $project_id, string $end_ym, int $nb_prev_months = 6): array { return $this->recap->getProjectRecapWithToBeDone($project_id, $end_ym, $nb_prev_months); }

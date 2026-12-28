@@ -32,7 +32,7 @@ $form        = new Form($db);
 $formproject = new FormProjets($db);
 $analyse     = new AnalyseChantier($db);
 
-$data       = $analyse->getConsolidatedData($year, $project_id);
+$data       = $analyse->getConsolidatedData($year, $project_id, $status_filter);
 $projets    = $data['projets'];
 $has_compta = $data['has_compta'];
 $seuil      = $analyse->getSeuilEcart();
