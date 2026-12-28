@@ -158,8 +158,9 @@ if (empty($propals_grouped)) {
 
         $cur_section_id = 'sec_'.$pid_p.'_0';
         foreach ($pdata['lines'] as $l) {
-            $is_title    = ((int) $l->product_type === 9 && (int) $l->special_code !== 1790);
-            $is_subtotal = ((int) $l->special_code === 1790);
+            $subtotal_scode = getDolGlobalInt('SUBTOTAL_SPECIAL_CODE', 104777);
+            $is_title       = ((int) $l->product_type === 9 && (float) $l->qty > 0 && (int) $l->special_code !== 1790);
+            $is_subtotal    = ((int) $l->product_type === 9 && !$is_title);
 
             if ($is_subtotal) {
                 continue;

@@ -144,7 +144,8 @@ class AnalyseChantierDebours extends CommonObject
             }
 
             foreach ($propal->lines as $pl) {
-                if (!in_array((int) $pl->product_type, array(0, 1), true)) {
+                $ptype = (int) $pl->product_type;
+                if (!in_array($ptype, array(0, 1), true)) {
                     continue;
                 }
 
@@ -156,7 +157,8 @@ class AnalyseChantierDebours extends CommonObject
 
                 $sublines = $this->fetchSubLinesByPropalDet((int) $pl->id);
                 foreach ($sublines as $sub) {
-                    if ((int) ($sub->product_type ?? 0) === 9) {
+                    $sub_ptype = (int) ($sub->product_type ?? 0);
+                    if (!in_array($sub_ptype, array(0, 1), true)) {
                         continue;
                     }
                     $fk_prod = (int) ($sub->fk_product ?? 0);

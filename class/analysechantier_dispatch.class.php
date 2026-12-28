@@ -53,13 +53,29 @@ class AnalyseChantierDispatch
 
     private function buildPropalLineItem(Propal $propal, PropaleLigne $pl, array &$prod_cache): ?stdClass
     {
-        if (!in_array((int) $pl->product_type, array(0, 1), true)) { return null; }
-        $acc_num = $this->parent->resolveLineAccountNumber($pl, 'sell');
-        if ($this->parent->getFacSpecialType($acc_num) !== null) { return null; }
+        $ptype          = (int) $pl->product_type;
+        $scode          = (int) ($pl->special_code ?? 0);
+        $qty_val        = (float) $pl->qty;
+        $subtotal_scode = getDolGlobalInt('SUBTOTAL_SPECIAL_CODE', 104777);
 
-        $prod_ref = '';
+        // Conserve les produits/services (0, 1) et uniquement les lignes de Titre (product_type = 9 avec qty > 0)
+        // Écarte les sous-totaux (qty < 0) et les sauts de page (qty == 0 ou special_code == 1790)
+        $is_valid_title = ($ptype === 9 && $qty_val > 0 && $scode !== 1790 && ($scode === 0 || $scode === $subtotal_scode));
+        if (!in_array($ptype, array(0, 1), true) && !$is_valid_title) {
+            return null;
+        }
+
+        $acc_num = '';
+        if ($ptype !== 9) {
+            $acc_num = $this->parent->resolveLineAccountNumber($pl, 'sell');
+            if ($this->parent->getFacSpecialType($acc_num) !== null) {
+                return null;
+            }
+        }
+
+        $prod_ref   = '';
         $prod_label = '';
-        if ((int) $pl->fk_product > 0) {
+        if ($ptype !== 9 && (int) $pl->fk_product > 0) {
             $pid = (int) $pl->fk_product;
             if (!isset($prod_cache[$pid])) {
                 $prod = new Product($this->db);
@@ -70,22 +86,31 @@ class AnalyseChantierDispatch
                 $prod_label = (string) $prod_cache[$pid]->label;
             }
         }
+
         $pl->fetch_optionals();
-        $obj                 = new stdClass();
-        $obj->propal_id      = $propal->id;
-        $obj->propal_ref     = $propal->ref;
-        $obj->datep          = $propal->date;
-        $obj->fk_statut      = $propal->statut;
-        $obj->propaldet_id   = $pl->id;
-        $obj->rang           = $pl->rang;
-        $obj->description    = $pl->desc;
-        $obj->qty            = $pl->qty;
-        $obj->subprice       = $pl->subprice;
-        $obj->total_ht       = $pl->total_ht;
-        $obj->prod_ref       = $prod_ref;
-        $obj->prod_label     = $prod_label;
-        $obj->account_number = $acc_num;
-        $obj->raw_linktask   = (int) ($pl->array_options['options_linktask'] ?? 0);
+
+        $obj                    = new stdClass();
+        $obj->propal_id         = (int) $propal->id;
+        $obj->propal_ref        = (string) $propal->ref;
+        $obj->propal_ref_client = (string) ($propal->ref_client ?? '');
+        $obj->datep             = $propal->date;
+        $obj->fk_statut         = (int) $propal->statut;
+        $obj->propal_statut     = (int) $propal->statut;
+        $obj->propal_total_ht   = (float) $propal->total_ht;
+        $obj->propaldet_id      = (int) $pl->id;
+        $obj->rang              = (int) $pl->rang;
+        $obj->product_type      = $ptype;
+        $obj->special_code      = $scode;
+        $obj->line_label        = (string) ($pl->label ?? '');
+        $obj->description       = (string) ($pl->desc ?? '');
+        $obj->qty               = (float) $pl->qty;
+        $obj->subprice          = (float) $pl->subprice;
+        $obj->total_ht          = (float) $pl->total_ht;
+        $obj->prod_ref          = $prod_ref;
+        $obj->prod_label        = $prod_label;
+        $obj->account_number    = $acc_num;
+        $obj->raw_linktask      = (int) ($pl->array_options['options_linktask'] ?? 0);
+
         return $obj;
     }
 
@@ -94,22 +119,39 @@ class AnalyseChantierDispatch
     {
         $lines = array();
         $project = new Project($this->db);
-        if ($project->fetch($project_id) <= 0) { return $lines; }
-        $propals = $project->get_Element_List('propal', 'propal');
-        if (!is_array($propals)) { return $lines; }
+        if ($project->fetch($project_id) <= 0) {
+            return $lines;
+        }
+        $project_socid = (int) $project->socid;
+        if ($project_socid <= 0) {
+            return $lines;
+        }
+
+        $propals = $project->get_element_list('propal', 'propal');
+        if (!is_array($propals)) {
+            return $lines;
+        }
+
         static $prod_cache = array();
         foreach ($propals as $propal_id) {
             $propal = new Propal($this->db);
             if ($propal->fetch((int) $propal_id) > 0) {
+                // Écarte les devis adressés à un autre tiers que celui du projet
+                if ((int) $propal->socid !== $project_socid) {
+                    continue;
+                }
                 $propal->fetch_lines();
                 if (is_array($propal->lines)) {
                     foreach ($propal->lines as $pl) {
                         $item = $this->buildPropalLineItem($propal, $pl, $prod_cache);
-                        if ($item !== null) { $lines[] = $item; }
+                        if ($item !== null) {
+                            $lines[] = $item;
+                        }
                     }
                 }
             }
         }
+
         usort($lines, static fn(stdClass $a, stdClass $b): int => ($a->datep <=> $b->datep) * -1 ?: strcmp((string) $b->propal_ref, (string) $a->propal_ref) ?: ($a->rang <=> $b->rang));
         return $lines;
     }
@@ -346,25 +388,5 @@ class AnalyseChantierDispatch
         $res = $task->create($user);
         return ($res > 0) ? (int) $task->id : -1;
     }
-
-    /**
-     * Retourne toutes les lignes des devis du projet (y compris les titres product_type = 9)
-     * avec le tiers de chaque devis, triées avec le tiers du projet en premier.
-     * @return stdClass[]
-     */
-    public function getPropalLinesByProject(int $project_id): array
-    {
-        global $conf;
-        $lines = array();
-        if ($project_id entity)." ";
-        $sql .= "ORDER BY (CASE WHEN p.fk_soc = proj.fk_soc THEN 0 ELSE 1 END) ASC, soc.nom ASC, p.ref ASC, pd.rang ASC, pd.rowid ASC";
-
-        $res = $this->db->query($sql);
-        if ($res) {
-            while ($obj = $this->db->fetch_object($res)) {
-                $lines[] = $obj;
-            }
-        }
-        return $lines;
-    }
 }
+

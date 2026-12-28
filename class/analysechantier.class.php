@@ -250,11 +250,6 @@ class AnalyseChantier
         return ($val > 0.0) ? $val : 7.0;
     }
 
-    public function isCotraitanceAccount(string $account_number): bool
-    {
-        return $this->matchAccountPattern($account_number, getDolGlobalString('ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF'));
-    }
-
     public function getProjectTasksOptions(int $project_id, string $empty_label = '-- À ventiler --'): array { return $this->dispatch->getProjectTasksOptions($project_id, $empty_label); }
     public function saveExtrafieldLinks(string $line_type, array $links, bool $ignore_zero = false): int { return $this->dispatch->saveExtrafieldLinks($line_type, $links, $ignore_zero); }
     public function getPropalLinesByProject(int $project_id): array { return $this->dispatch->getPropalLinesByProject($project_id); }

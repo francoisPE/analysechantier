@@ -220,9 +220,9 @@ class AnalyseChantierRecap
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."propaldet_extrafields pde ON pde.fk_object = pd.rowid ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = pd.fk_product ";
         $sql .= "WHERE p.fk_projet = ".$project_id." ";
+        $sql .= "WHERE p.fk_projet = ".$project_id." ";
         $sql .= "AND p.entity = ".((int) $conf->entity)." ";
         $sql .= "AND pd.product_type IN (0, 1) ";
-        $sql .= "AND COALESCE(pd.special_code, 0) <> 1790 ";
         $sql .= "ORDER BY (CASE WHEN p.fk_soc = proj.fk_soc THEN 0 ELSE 1 END) ASC, soc.nom ASC, p.ref ASC, pd.rang ASC, pd.rowid ASC";
 
         $res = $this->db->query($sql);
