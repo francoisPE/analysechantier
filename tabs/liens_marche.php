@@ -57,13 +57,41 @@ $renderOsHeaderCells = static function (array $commandes): string {
     return $out;
 };
 
-$renderDocRow = static function (object $doc, string $doc_type, array $commandes, array $links_map, string $icon_linked, string $icon_unlinked, Translate $langs): string {
+$renderDocRow = static function (object $doc, string $doc_type, array $commandes, array $links_map, array $links_fac_cde, array $all_factures, string $icon_linked, string $icon_unlinked, Translate $langs): string {
     $badge = '';
     $url   = DOL_URL_ROOT.'/comm/propal/card.php?id='.$doc->id;
     if ($doc_type === 'facture') {
         $url = DOL_URL_ROOT.'/compta/facture/card.php?facid='.$doc->id;
         if ((int) $doc->type === Facture::TYPE_SITUATION) {
-            $badge = ' <span class="badge badge-status4">'.dol_escape_htmltag(!empty($doc->situation_cycle_ref) ? $doc->situation_cycle_ref : $langs->trans("InvoiceSituation")).'</span>';
+            $cycle_ref  = (string) ($doc->situation_cycle_ref ?? '');
+            $target_ids = array((int) $doc->id => (int) $doc->id);
+            if ($cycle_ref !== '') {
+                foreach ($all_factures as $f_item) {
+                    if ((string) ($f_item->situation_cycle_ref ?? '') === $cycle_ref) {
+                        $target_ids[(int) $f_item->id] = (int) $f_item->id;
+                    }
+                }
+            }
+            $best_cde = null;
+            foreach ($commandes as $cde) {
+                $is_attached = false;
+                foreach ($target_ids as $fid_check) {
+                    if (!empty($links_fac_cde[$fid_check.'_'.$cde->id])) {
+                        $is_attached = true;
+                        break;
+                    }
+                }
+                if ($is_attached) {
+                    if ($best_cde === null || (float) $cde->total_ht > (float) $best_cde->total_ht) {
+                        $best_cde = $cde;
+                    }
+                }
+            }
+
+            $lot_label = ($best_cde !== null && trim((string) $best_cde->ref_client) !== '')
+                ? trim((string) $best_cde->ref_client)
+                : 'Lot sans nom';
+            $badge = ' <span class="badge badge-status4">'.dol_escape_htmltag($lot_label).'</span>';
         } elseif ((int) $doc->type === Facture::TYPE_DEPOSIT) {
             $badge = ' <span class="badge badge-status1">'.$langs->trans("InvoiceDeposit").'</span>';
         } elseif ((int) $doc->type === Facture::TYPE_CREDIT_NOTE) {
@@ -72,9 +100,9 @@ $renderDocRow = static function (object $doc, string $doc_type, array $commandes
     }
 
     $out  = '<tr class="oddeven">';
-    $out .= '<td><a href="'.$url.'" target="_blank"><strong>'.dol_escape_htmltag($doc->ref).'</strong></a>'.$badge.'</td>';
+    $out .= '<td><a href="'.$url.'" target="_blank"><strong>'.dol_escape_htmltag($doc->ref).'</strong></a>'.$badge.'<br><span class="small opacitymedium">'.price($doc->total_ht).' € HT</span></td>';
     $out .= '<td>'.(!empty($doc->ref_client) ? dol_escape_htmltag($doc->ref_client) : '<span class="opacitymedium">-</span>').'</td>';
-    $out .= '<td>'.$doc->getLibStatut(2).' <span class="opacitymedium marginleftonly">('.price($doc->total_ht).' €)</span></td>';
+    $out .= '<td>'.$doc->getLibStatut(2).'</td>';
 
     foreach ($commandes as $cde) {
         $is_linked = !empty($links_map[$doc->id.'_'.$cde->id]);
@@ -87,8 +115,7 @@ $renderDocRow = static function (object $doc, string $doc_type, array $commandes
     return $out;
 };
 
-$arrayofjs = array('/custom/analysechantier/js/liens_marche.js');
-llxHeader('', $langs->trans("LiensDevisOsFac").' - '.$project->ref, '', '', 0, 0, $arrayofjs);
+llxHeader('', $langs->trans("LiensDevisOsFac").' - '.$project->ref);
 
 $head = project_prepare_head($project);
 print dol_get_fiche_head($head, 'liens_marche', $langs->trans("Project"), -1, ($project->public ? 'projectpub' : 'project'));
@@ -99,7 +126,7 @@ dol_banner_tab($project, 'ref', $linkback, 1, 'ref', 'ref', '');
 print '<div class="fichecenter"><div class="underbanner clearboth"></div></div><br>';
 $edit_btn = '';
 if ($can_write) {
-    $edit_btn = '<a href="#" id="ac-btn-unlock-links" class="butAction" data-unlocked="0" data-label-unlock="Corriger les liens" data-label-lock="Verrouiller les liens">Corriger les liens</a>';
+    $edit_btn = '<button type="button" id="ac-btn-unlock-links" class="butAction" style="cursor:pointer;" data-unlocked="0" data-label-unlock="Corriger les liens" data-label-lock="Verrouiller les liens">Corriger les liens</button>';
 }
 print load_fiche_titre($langs->trans("LinksMatrixTitle"), $edit_btn, 'link');
 print '<div id="ac-links-status-bar" class="opacitymedium" style="margin-bottom:10px;" data-msg-readonly="Mode lecture seule : cliquez sur Corriger les liens pour activer la modification." data-msg-edit="Mode édition activé : cliquez sur une icône de lien pour ajouter ou supprimer immédiatement la liaison.">Mode lecture seule : cliquez sur <strong>Corriger les liens</strong> pour activer la modification des liens.</div>';
@@ -113,7 +140,6 @@ print ' data-token="'.newToken().'"';
 print ' data-msg-added="'.dol_escape_htmltag($langs->trans('LinkAddedMsg')).'"';
 print ' data-msg-removed="'.dol_escape_htmltag($langs->trans('LinkRemovedMsg')).'"';
 print ' data-msg-error="'.dol_escape_htmltag($langs->trans('LinkErrorMsg')).'">';
-
 // =========================================================================
 // TABLE 1 : TIERS DIFFÉRENT (Sous-tables par tiers : Devis en premier, puis Factures)
 // =========================================================================
@@ -123,9 +149,9 @@ if (!empty($other_tiers)) {
     print '<table class="tagtable liste ac-links-matrix" style="border-collapse:collapse;">';
 
     print '<tr class="liste_titre">';
-    print '<th>'.$langs->trans("Document").'</th>';
+    print '<th>'.$langs->trans("Proposals").'</th>';
     print '<th>'.$langs->trans("RefCustomer").'</th>';
-    print '<th>'.$langs->trans("Status").' / '.$langs->trans("AmountHT").'</th>';
+    print '<th>'.$langs->trans("Status").'</th>';
     print $renderOsHeaderCells($commandes);
     print '</tr>';
 
@@ -140,12 +166,12 @@ if (!empty($other_tiers)) {
 
         // 1. En premier : les devis de ce tiers
         foreach ($tier_data['propals'] as $prop) {
-            print $renderDocRow($prop, 'propal', $commandes, $links_propal_cde, $icon_linked, $icon_unlinked, $langs);
+            print $renderDocRow($prop, 'propal', $commandes, $links_propal_cde, $links_fac_cde, $tier_data['factures'], $icon_linked, $icon_unlinked, $langs);
         }
 
         // 2. Ensuite : les factures de ce tiers
         foreach ($tier_data['factures'] as $fac) {
-            print $renderDocRow($fac, 'facture', $commandes, $links_fac_cde, $icon_linked, $icon_unlinked, $langs);
+            print $renderDocRow($fac, 'facture', $commandes, $links_fac_cde, $links_fac_cde, $tier_data['factures'], $icon_linked, $icon_unlinked, $langs);
         }
     }
 
@@ -164,7 +190,7 @@ print '<table class="tagtable liste ac-links-matrix" style="border-collapse:coll
 print '<tr class="liste_titre">';
 print '<th>'.$langs->trans("Proposals").'</th>';
 print '<th>'.$langs->trans("RefCustomer").'</th>';
-print '<th>'.$langs->trans("Status").' / '.$langs->trans("AmountHT").'</th>';
+print '<th>'.$langs->trans("Status").'</th>';
 print $renderOsHeaderCells($commandes);
 print '</tr>';
 
@@ -172,7 +198,7 @@ if (empty($propals_main)) {
     print '<tr class="oddeven"><td colspan="'.(3 + $nb_os).'" class="opacitymedium">'.$langs->trans("None").'</td></tr>';
 } else {
     foreach ($propals_main as $prop) {
-        print $renderDocRow($prop, 'propal', $commandes, $links_propal_cde, $icon_linked, $icon_unlinked, $langs);
+        print $renderDocRow($prop, 'propal', $commandes, $links_propal_cde, $links_fac_cde, $factures_main, $icon_linked, $icon_unlinked, $langs);
     }
 }
 
@@ -189,7 +215,7 @@ if (empty($factures_main)) {
     print '<tr class="oddeven"><td colspan="'.(3 + $nb_os).'" class="opacitymedium">'.$langs->trans("None").'</td></tr>';
 } else {
     foreach ($factures_main as $fac) {
-        print $renderDocRow($fac, 'facture', $commandes, $links_fac_cde, $icon_linked, $icon_unlinked, $langs);
+        print $renderDocRow($fac, 'facture', $commandes, $links_fac_cde, $links_fac_cde, $factures_main, $icon_linked, $icon_unlinked, $langs);
     }
 }
 
@@ -197,6 +223,7 @@ print '</table>';
 print '</div>';
 print '</div>';
 
+print '<script src="'.dol_buildpath('/analysechantier/js/liens_marche.js', 1).'"></script>';
 print dol_get_fiche_end();
 llxFooter();
 $db->close();

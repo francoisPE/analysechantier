@@ -1,4 +1,4 @@
-jQuery(document).ready(function($) {
+$(function() {
     $(document).on('click', '#ac-btn-unlock-links', function(e) {
         e.preventDefault();
         var $btn       = $(this);
