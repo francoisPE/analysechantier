@@ -165,3 +165,7 @@ ColFacByDev = FAC rattachées par dev
 ColCotraitanceFaf = Cotraitance FAF
 ColCotraitanceFac = Cotraitance FAC
 ColOrphDev = Orphelines dev
+
+ShowAllProjects = Afficher aussi les chantiers sans écart
+NoData = Aucune donnée disponible.
+NoAnomalyDetected = Aucune anomalie détectée (tous les chantiers sont conformes).

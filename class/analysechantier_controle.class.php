@@ -224,14 +224,14 @@ class AnalyseChantierControle
      * Retourne la liste légère des projets candidats (filtrée sur project_id et status_filter avant calcul mensuel)
      * @return array{projects: array<int, array{id: int, ref: string, titre: string, months: string[], st: array, mv: ?array}>, has_compta: bool}
      */
-    public function getCandidateProjects(int $year, int $project_id = 0, string $status_filter = ''): array
+    public function getCandidateProjects(int $project_id = 0, string $status_filter = ''): array
     {
         global $conf;
-        $sql_cpt    = "SELECT 1 FROM ".MAIN_DB_PREFIX."accounting_bookkeeping WHERE YEAR(doc_date) = ".$year." AND entity = ".((int) $conf->entity)." LIMIT 1";
+        $sql_cpt    = "SELECT 1 FROM ".MAIN_DB_PREFIX."accounting_bookkeeping WHERE entity = ".((int) $conf->entity)." LIMIT 1";
         $res_cpt    = $this->db->query($sql_cpt);
         $has_compta = ($res_cpt && $this->db->num_rows($res_cpt) > 0);
 
-        $active_map = $this->collectActiveProjectMonths($year, $project_id);
+        $active_map = $this->collectActiveProjectMonths($project_id);
         $projects   = array();
 
         foreach ($active_map as $pid => $info) {
@@ -335,6 +335,66 @@ class AnalyseChantierControle
             $projets[$pid]['market_cotraitance_ht'] = $info['mv']['totals']['cotraitance_ht'];
         }
         return $projets[$pid];
+    }
+    /** Retourne uniquement l'en-tête d'un projet (statut + tableau des lots de marché) sans calcul mensuel */
+    public function getSingleProjectHeaderData(int $pid): ?array
+    {
+        $cand = $this->getCandidateProjects($pid, '');
+        if (empty($cand['projects'])) {
+            return null;
+        }
+        $info = $cand['projects'][0];
+        return array(
+            'id'                    => $pid,
+            'ref'                   => $info['ref'],
+            'titre'                 => $info['titre'],
+            'months'                => $info['months'],
+            'status_label'          => $info['st']['label'],
+            'status_badge'          => $info['st']['badge'],
+            'progress_pct'          => $info['st']['pct'],
+            'market_lots'           => $info['mv']['lots'] ?? array(),
+            'market_devis_ht'       => $info['mv']['totals']['devis_ht'] ?? 0.0,
+            'market_os_ht'          => $info['mv']['totals']['os_ht'] ?? 0.0,
+            'market_fac_ht'         => $info['mv']['totals']['fac_ht'] ?? 0.0,
+            'market_cotraitance_ht' => $info['mv']['totals']['cotraitance_ht'] ?? 0.0,
+        );
+    }
+
+    /** Calcule uniquement une seule ligne mensuelle (projet_id, ym) */
+    public function getSingleMonthRowData(int $pid, string $ym, bool $has_compta): array
+    {
+        $cat   = $this->parent->categorie;
+        $seuil = $this->parent->getSeuilEcart();
+
+        $m = array(
+            'disp_fac'        => $cat->calcDispFac($pid, $ym)['total'],
+            'cotraitance_fac' => $cat->calcCotraitanceFac($pid, $ym)['total'],
+            'cotraitance'     => $cat->calcCotraitanceFaf($pid, $ym)['total'],
+            'penalite'        => $cat->calcPenalite($pid, $ym)['total'],
+            'cie'             => $cat->calcCie($pid, $ym)['total'],
+            'revision'        => $cat->calcRevision($pid, $ym)['total'],
+            'orph_fac'        => $cat->calcOrphFac($pid, $ym)['total'],
+            'tab_fac'         => $cat->calcTabFac($pid, $ym)['total'],
+            'cpt_fac'         => $has_compta ? round($cat->calcComptaColumn($pid, $ym, 'cpt_fac')['total'], 2) : 0.0,
+            'wec_fae'         => $cat->calcWecFae($pid, $ym)['total'],
+            'rg'              => $cat->calcRg($pid, $ym)['total'],
+            'prorata'         => $cat->calcProrata($pid, $ym)['total'],
+            'disp_faf'        => $cat->calcDispFaf($pid, $ym)['total'],
+            'orph_faf'        => $cat->calcOrphFaf($pid, $ym)['total'],
+            'tab_faf'         => $cat->calcTabFaf($pid, $ym)['total'],
+            'cpt_faf'         => $has_compta ? round($cat->calcComptaColumn($pid, $ym, 'cpt_faf')['total'], 2) : 0.0,
+        );
+
+        $somme_bloc_fac     = $m['disp_fac'] + $m['cotraitance_fac'] + $m['cotraitance'] + $m['penalite'] + $m['cie'] + $m['revision'] + $m['orph_fac'];
+        $m['ecart_fac_tab'] = round($somme_bloc_fac - $m['tab_fac'], 2);
+        $m['ecart_fac_cpt'] = $has_compta ? round($m['tab_fac'] - $m['cpt_fac'], 2) : 0.0;
+        $m['has_alert_fac'] = (abs($m['orph_fac']) >= $seuil || abs($m['ecart_fac_tab']) >= $seuil || abs($m['ecart_fac_cpt']) >= $seuil);
+
+        $m['ecart_faf_tab'] = round(($m['disp_faf'] + $m['orph_faf']) - $m['tab_faf'], 2);
+        $m['ecart_faf_cpt'] = $has_compta ? round($m['tab_faf'] - $m['cpt_faf'], 2) : 0.0;
+        $m['has_alert_faf'] = (abs($m['orph_faf']) >= $seuil || abs($m['ecart_faf_tab']) >= $seuil || abs($m['ecart_faf_cpt']) >= $seuil);
+
+        return $m;
     }
 
 }

@@ -14,7 +14,6 @@ if (!$user->hasRight('analysechantier', 'menu', 'read')) {
 
 $langs->loadLangs(array("bills", "projects", "suppliers", "accountancy", "analysechantier@analysechantier"));
 
-$year          = GETPOSTISSET('year') ? GETPOSTINT('year') : (int) dol_print_date(dol_now(), '%Y');
 $project_id    = GETPOSTINT('project_id');
 $status_filter = GETPOST('status_filter', 'alpha');
 $show_all      = ($project_id > 0) ? 1 : GETPOSTINT('show_all');
@@ -39,8 +38,7 @@ print load_fiche_titre($langs->trans('ControlePageTitle'), '', 'accountancy');
 print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<div class="fichecenter">';
-print $langs->trans('YearLabel').' : <input type="number" name="year" value="'.((int) $year).'" min="2000" max="2100" class="flat width75"> ';
-print '<span class="marginleftonly">'.$langs->trans('ProjectFilter').' : </span>';
+print '<span>'.$langs->trans('ProjectFilter').' : </span>';
 print $formproject->select_projects(-1, $project_id, 'project_id', 0, 0, 1, 1, 0, 0, 0, '', 1, 0, 'maxwidth250', 0, 0, '', 1);
 print '<span class="marginleftonly">'.$langs->trans('ProgressFilter').' : </span>';
 print $form->selectarray('status_filter', $status_options, $status_filter, 0, 0, 0, '', 0, 0, 0, '', 'minwidth150');
@@ -51,16 +49,15 @@ print '</form>';
 
 print '<div id="ac-progress-box" class="fichecenter" style="margin-bottom:12px;"';
 print ' data-step-url="'.dol_escape_htmltag($step_url).'"';
-print ' data-year="'.((int) $year).'"';
 print ' data-project-id="'.((int) $project_id).'"';
 print ' data-status-filter="'.dol_escape_htmltag((string) $status_filter).'"';
 print ' data-show-all="'.((int) $show_all).'"';
 print ' data-self-url="'.dol_escape_htmltag($_SERVER['PHP_SELF']).'"';
-print ' data-msg-no-data="'.dol_escape_htmltag($langs->transnoentitiesnoconv('NoDataForYear', (string) $year)).'"';
-print ' data-msg-no-anomaly="'.dol_escape_htmltag($langs->transnoentitiesnoconv('NoAnomalyForYear', (string) $year)).'"';
+print ' data-msg-no-data="'.dol_escape_htmltag($langs->transnoentitiesnoconv('NoData')).'"';
+print ' data-msg-no-anomaly="'.dol_escape_htmltag($langs->transnoentitiesnoconv('NoAnomalyDetected')).'"';
 print ' data-msg-show-all="'.dol_escape_htmltag($langs->transnoentitiesnoconv('ShowAllProjects')).'">';
 print '<div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">';
-print '<span id="ac-progress-label">Recherche des chantiers actifs sur '.$year.'...</span>';
+print '<span id="ac-progress-label">Recherche des chantiers actifs...</span>';
 print '<strong id="ac-progress-pct">0 %</strong>';
 print '</div>';
 print '<div style="width:100%; background:#e9ecef; border-radius:4px; height:14px; overflow:hidden; border:1px solid #ccc;">';

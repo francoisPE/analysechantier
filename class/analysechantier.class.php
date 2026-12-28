@@ -183,41 +183,43 @@ class AnalyseChantier
         if (empty($facdet_id)) {
             return ($fac_type === Facture::TYPE_CREDIT_NOTE && $raw_total_ht > 0.0) ? -$raw_total_ht : $raw_total_ht;
         }
+        if ($fac_type !== Facture::TYPE_SITUATION) {
+            $val = ($fac_type === Facture::TYPE_CREDIT_NOTE && $raw_total_ht > 0.0) ? -$raw_total_ht : $raw_total_ht;
+            return round($val, 2);
+        }
 
-        static $net_cache = array();
+        static $net_cache  = array();
+        static $line_cache = array();
         if (isset($net_cache[$facdet_id])) {
             return $net_cache[$facdet_id];
         }
 
-        $line = new FactureLigne($this->db);
-        if ($line->fetch($facdet_id) <= 0) {
-            $val = ($fac_type === Facture::TYPE_CREDIT_NOTE && $raw_total_ht > 0.0) ? -$raw_total_ht : $raw_total_ht;
-            $net_cache[$facdet_id] = $val;
-            return $val;
+        if (!array_key_exists($facdet_id, $line_cache)) {
+            $l = new FactureLigne($this->db);
+            $line_cache[$facdet_id] = ($l->fetch($facdet_id) > 0) ? $l : null;
+        }
+        $line = $line_cache[$facdet_id];
+        if ($line === null) {
+            $net_cache[$facdet_id] = round($raw_total_ht, 2);
+            return $net_cache[$facdet_id];
         }
 
-        if ($fac_type === Facture::TYPE_SITUATION) {
-            $cur_pct  = (float) ($line->situation_percent ?? 100.0);
-            $prev_pct = 0.0;
-            $prev_id  = (int) ($line->fk_prev_id ?? 0);
-            if ($prev_id > 0) {
-                $prev_line = new FactureLigne($this->db);
-                if ($prev_line->fetch($prev_id) > 0) {
-                    $prev_pct = (float) ($prev_line->situation_percent ?? 0.0);
-                }
+        $cur_pct  = (float) ($line->situation_percent ?? 100.0);
+        $prev_pct = 0.0;
+        $prev_id  = (int) ($line->fk_prev_id ?? 0);
+        if ($prev_id > 0) {
+            if (!array_key_exists($prev_id, $line_cache)) {
+                $pl = new FactureLigne($this->db);
+                $line_cache[$prev_id] = ($pl->fetch($prev_id) > 0) ? $pl : null;
             }
-            $delta_pct = $cur_pct - $prev_pct;
-            $full_ht   = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
-            $val       = round($full_ht * ($delta_pct / 100.0), 2);
-            $net_cache[$facdet_id] = $val;
-            return $val;
+            if ($line_cache[$prev_id] !== null) {
+                $prev_pct = (float) ($line_cache[$prev_id]->situation_percent ?? 0.0);
+            }
         }
 
-        $val = (float) $line->total_ht;
-        if ($fac_type === Facture::TYPE_CREDIT_NOTE && $val > 0.0) {
-            $val = -$val;
-        }
-        $net_cache[$facdet_id] = round($val, 2);
+        $delta_pct = $cur_pct - $prev_pct;
+        $full_ht   = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
+        $net_cache[$facdet_id] = round($full_ht * ($delta_pct / 100.0), 2);
         return $net_cache[$facdet_id];
     }
     public function renderMarketLotsHeader(array $lots, array $totals): string
