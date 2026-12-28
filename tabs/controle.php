@@ -157,6 +157,7 @@ if (empty($projets)) {
             print '<tr class="oddeven">';
             print '<td data-ym="'.dol_escape_htmltag($ym).'"><strong>'.dol_escape_htmltag($ym).'</strong></td>';
 
+            // 1. Bloc Ventes
             print '<td class="right" style="border-left:1px solid #eee;">'.price($m['disp_fac']).' €</td>';
             print '<td class="right">'.price($m['cotraitance']).' €</td>';
             print '<td class="right">'.price($m['cotraitance_fac']).' €</td>';
@@ -167,8 +168,20 @@ if (empty($projets)) {
             print '<td class="right" style="border-left:1px dashed #eee;">'.price($m['tab_fac']).' €</td>';
             print '<td class="right">'.($has_compta ? price($m['cpt_fac']).' €' : '<span class="opacitymedium">-</span>').'</td>';
             print '<td class="center">';
-            if ($alert_fac) { print '<span class="badge badge-status8" title="'.dol_escape_htmltag(implode(' | ', $fac_tips)).'">'.$langs->trans('BadgeGap').'</span>'; }
-            else { print '<span class="badge badge-status4">'.$langs->trans('BadgeOk').'</span>'; }
+            if ($alert_fac) {
+                $fac_ecart_val = 0.0;
+                if (abs($m['ecart_fac_tab']) >= $seuil) {
+                    $fac_ecart_val = (float) $m['ecart_fac_tab'];
+                } elseif (abs($m['ecart_fac_cpt']) >= $seuil) {
+                    $fac_ecart_val = (float) $m['ecart_fac_cpt'];
+                } elseif (abs($m['orph_fac']) >= $seuil) {
+                    $fac_ecart_val = (float) $m['orph_fac'];
+                }
+                $badge_txt = $langs->trans('BadgeGap').' ('.price($fac_ecart_val).' €)';
+                print '<span class="badge badge-status8" title="'.dol_escape_htmltag(implode(' | ', $fac_tips)).'">'.dol_escape_htmltag($badge_txt).'</span>';
+            } else {
+                print '<span class="badge badge-status4">'.$langs->trans('BadgeOk').'</span>';
+            }
             print '</td>';
 
             print '<td class="right" style="border-left:1px solid #eee;">'.price($m['wec_fae']).' €</td>';
@@ -180,8 +193,20 @@ if (empty($projets)) {
             print '<td class="right">'.price($m['tab_faf']).' €</td>';
             print '<td class="right">'.($has_compta ? price($m['cpt_faf']).' €' : '<span class="opacitymedium">-</span>').'</td>';
             print '<td class="center">';
-            if ($alert_faf) { print '<span class="badge badge-status8" title="'.dol_escape_htmltag(implode(' | ', $faf_tips)).'">'.$langs->trans('BadgeGap').'</span>'; }
-            else { print '<span class="badge badge-status4">'.$langs->trans('BadgeOk').'</span>'; }
+            if ($alert_faf) {
+                $faf_ecart_val = 0.0;
+                if (abs($m['ecart_faf_tab']) >= $seuil) {
+                    $faf_ecart_val = (float) $m['ecart_faf_tab'];
+                } elseif (abs($m['ecart_faf_cpt']) >= $seuil) {
+                    $faf_ecart_val = (float) $m['ecart_faf_cpt'];
+                } elseif (abs($m['orph_faf']) >= $seuil) {
+                    $faf_ecart_val = (float) $m['orph_faf'];
+                }
+                $badge_faf_txt = $langs->trans('BadgeGap').' ('.price($faf_ecart_val).' €)';
+                print '<span class="badge badge-status8" title="'.dol_escape_htmltag(implode(' | ', $faf_tips)).'">'.dol_escape_htmltag($badge_faf_txt).'</span>';
+            } else {
+                print '<span class="badge badge-status4">'.$langs->trans('BadgeOk').'</span>';
+            }
             print '</td>';
             print '</tr>';
         }
