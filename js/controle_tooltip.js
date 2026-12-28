@@ -1,5 +1,4 @@
 jQuery(document).ready(function($) {
-    // 1. Gestion de l'infobulle flottante AJAX (controle.php, index.php, chantier_recap.php)
     var $tooltip = $('<div id="ac-controle-tooltip"></div>').css({
         position: 'absolute',
         display: 'none',
@@ -17,12 +16,19 @@ jQuery(document).ready(function($) {
 
     var cache = {};
     var hideTimer = null;
+    var activeReq = null;
 
     $tooltip.on('mouseenter', function() {
         clearTimeout(hideTimer);
     }).on('mouseleave', function() {
-        $tooltip.fadeOut(120);
+        $tooltip.hide();
     });
+
+    function parseAmount(txt) {
+        var cleaned = String(txt || '').replace(/[\s\u00a0\u202f€]/g, '').replace(',', '.');
+        var num = parseFloat(cleaned);
+        return isNaN(num) ? 0 : num;
+    }
 
     function resolveCellMeta($td) {
         var $table  = $td.closest('table');
@@ -68,8 +74,7 @@ jQuery(document).ready(function($) {
             return null;
         }
 
-        var rawVal = $.trim($td.text()).replace(/[^\d,-]/g, '').replace(',', '.');
-        if (Math.abs(parseFloat(rawVal) || 0) < 0.005) {
+        if (Math.abs(parseAmount($td.text())) < 0.005) {
             return null;
         }
 
@@ -83,13 +88,20 @@ jQuery(document).ready(function($) {
         };
     }
 
+    function positionTooltip(pageX, pageY) {
+        $tooltip.css({
+            left: Math.min(pageX + 12, $(window).width() - 440) + 'px',
+            top: (pageY + 12) + 'px'
+        });
+    }
+
     function renderTooltip(meta, items, pageX, pageY) {
         var html = '<div style="font-weight:bold; border-bottom:1px solid #ddd; padding-bottom:4px; margin-bottom:6px;">'
                  + $('<div>').text(meta.title + ' (' + meta.mois + ')').html()
                  + '</div>';
 
         if (!items || items.length === 0) {
-            html += '<div class="opacitymedium">Aucun justificatif trouvé.</div>';
+            html += '<div class="opacitymedium">Aucun justificatif non nul.</div>';
         } else {
             html += '<ul style="margin:0; padding-left:16px; max-height:220px; overflow-y:auto;">';
             for (var i = 0; i < items.length; i++) {
@@ -100,10 +112,8 @@ jQuery(document).ready(function($) {
             html += '</ul>';
         }
 
-        $tooltip.html(html).css({
-            left: Math.min(pageX + 12, $(window).width() - 440) + 'px',
-            top: (pageY + 12) + 'px'
-        }).stop(true, true).fadeIn(100);
+        positionTooltip(pageX, pageY);
+        $tooltip.html(html).show();
     }
 
     $(document).on('mouseenter', 'table.liste td', function(e) {
@@ -122,12 +132,20 @@ jQuery(document).ready(function($) {
             return;
         }
 
+        // Affichage immédiat dès 0 ms pendant la requête AJAX
+        positionTooltip(e.pageX, e.pageY);
+        $tooltip.html('<div class="opacitymedium">Chargement...</div>').show();
+
+        if (activeReq && activeReq.readyState !== 4) {
+            activeReq.abort();
+        }
+
         var reqData = { type: meta.type, projet_id: meta.projetId, mois: meta.mois };
         if (meta.taskId !== '') {
             reqData.task_id = meta.taskId;
         }
 
-        $.ajax({
+        activeReq = $.ajax({
             url: meta.ajaxUrl,
             method: 'GET',
             dataType: 'json',
@@ -139,22 +157,17 @@ jQuery(document).ready(function($) {
         });
     }).on('mouseleave', 'table.liste td', function() {
         hideTimer = setTimeout(function() {
-            $tooltip.fadeOut(120);
-        }, 220);
+            $tooltip.hide();
+        }, 180);
     });
 
-    // 2. Boutons dépliables de chantier_recap.php (mois antérieurs et devis par tâche)
+    // Boutons dépliables de chantier_recap.php
     $(document).on('click', '#ac-toggle-months', function(e) {
         e.preventDefault();
         var $btn = $(this);
         var exp  = $btn.attr('data-expanded') === '1';
-        if (!exp) {
-            $('.ac-col-prev-month').show();
-            $btn.attr('data-expanded', '1').text('-');
-        } else {
-            $('.ac-col-prev-month').hide();
-            $btn.attr('data-expanded', '0').text('+');
-        }
+        $('.ac-col-prev-month').toggle(!exp);
+        $btn.attr('data-expanded', exp ? '0' : '1').text(exp ? '+' : '-');
     });
 
     $(document).on('click', '.ac-toggle-devis', function(e) {
@@ -162,12 +175,7 @@ jQuery(document).ready(function($) {
         var $btn   = $(this);
         var target = $btn.attr('data-target');
         var exp    = $btn.attr('data-expanded') === '1';
-        if (!exp) {
-            $('.' + target).show();
-            $btn.attr('data-expanded', '1').text('-');
-        } else {
-            $('.' + target).hide();
-            $btn.attr('data-expanded', '0').text('+');
-        }
+        $('.' + target).toggle(!exp);
+        $btn.attr('data-expanded', exp ? '0' : '1').text(exp ? '+' : '-');
     });
 });

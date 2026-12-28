@@ -206,9 +206,9 @@ class AnalyseChantierControle
             $proj = new Project($this->db);
             if ($projet_id > 0 && $proj->fetch($projet_id) > 0) {
                 foreach ($this->parent->calcul->computeProjectSituationDeltas($proj) as $row) {
-                    if ($row['ym'] === $mois && abs($row[$type]) >= 0.005) {
+                    if ($row['ym'] === $mois && abs((float) $row[$type]) >= 0.005) {
                         $items[] = array(
-                            'label' => $row['ref'].' ('.price($row[$type]).' €)',
+                            'label' => $row['ref'].' ('.price((float) $row[$type]).' €)',
                             'url'   => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$row['id'],
                         );
                     }
@@ -235,8 +235,10 @@ class AnalyseChantierControle
                           || ($type === 'orph_fac' && $spec === null && str_starts_with($acc, '7') && $obj->statut_lien === 'ORPHELIN')
                           || ($spec === $type);
                     if ($match) {
-                        $net     = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
-                        $items[] = array('label' => $obj->fac_ref.' ('.price($net).' €)', 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$obj->fac);
+                        $net = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
+                        if (abs($net) >= 0.005) {
+                            $items[] = array('label' => $obj->fac_ref.' ('.price($net).' €)', 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$obj->fac);
+                        }
                     }
                 }
             }
@@ -261,8 +263,10 @@ class AnalyseChantierControle
                           || ($type === 'disp_faf' && !$is_ct && str_starts_with($acc, '6') && $obj->statut_lien !== 'ORPHELIN')
                           || ($target_prod !== null && !$is_ct && str_starts_with($acc, '6') && $obj->statut_lien !== 'ORPHELIN' && $pkey === $target_prod);
                     if ($match) {
-                        $val     = ($type === 'cotraitance') ? -((float) $obj->total_ht) : (float) $obj->total_ht;
-                        $items[] = array('label' => $obj->faf_ref.' ('.price($val).' €)', 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$obj->faf);
+                        $val = ($type === 'cotraitance') ? -((float) $obj->total_ht) : (float) $obj->total_ht;
+                        if (abs($val) >= 0.005) {
+                            $items[] = array('label' => $obj->faf_ref.' ('.price($val).' €)', 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$obj->faf);
+                        }
                     }
                 }
             }

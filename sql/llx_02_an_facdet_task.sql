@@ -6,7 +6,7 @@ WITH RECURSIVE lien_dev_fac AS (
     FROM llx_an_devos devos
     INNER JOIN llx_an_osfac osfac ON devos.os = osfac.os
 ),
-lignes_dev_taches AS (
+lignes_dev AS (
     SELECT
         dev.rowid AS dev_id,
         dev.fk_projet AS projet_id,
@@ -18,12 +18,12 @@ lignes_dev_taches AS (
         devdet.qty,
         devdet.subprice,
         devdet.total_ht,
-        devdet_ext.linktask AS task_id
+        COALESCE(devdet_ext.linktask, 0) AS task_id
     FROM llx_propal dev
     INNER JOIN llx_projet proj_d ON proj_d.rowid = dev.fk_projet
     INNER JOIN llx_propaldet devdet ON devdet.fk_propal = dev.rowid
-    INNER JOIN llx_propaldet_extrafields devdet_ext ON devdet_ext.fk_object = devdet.rowid
-    WHERE devdet_ext.linktask > 0
+    LEFT JOIN llx_propaldet_extrafields devdet_ext ON devdet_ext.fk_object = devdet.rowid
+    WHERE devdet.product_type IN (0, 1)
       AND proj_d.fk_soc > 0
       AND dev.fk_soc = proj_d.fk_soc
 ),
@@ -38,21 +38,53 @@ stats_taches_projet AS (
 ancrage_situations AS (
     SELECT
         facdet.rowid AS facdet_id,
-        ldf.dev AS dev_id,
+        COALESCE(
+            ldf.dev,
+            (
+                SELECT ldf_cyc.dev
+                FROM llx_facture f_cyc
+                INNER JOIN lien_dev_fac ldf_cyc ON ldf_cyc.fac = f_cyc.rowid
+                WHERE f_cyc.fk_projet = fac.fk_projet
+                  AND f_cyc.fk_soc = fac.fk_soc
+                  AND f_cyc.situation_cycle_ref IS NOT NULL
+                  AND f_cyc.situation_cycle_ref <> ''
+                  AND f_cyc.situation_cycle_ref = fac.situation_cycle_ref
+                LIMIT 1
+            )
+        ) AS resolved_dev_id,
         (
-            SELECT ldt.devdet_id
-            FROM lignes_dev_taches ldt
-            WHERE ldt.dev_id = ldf.dev
+            SELECT ld.devdet_id
+            FROM lignes_dev ld
+            WHERE (
+                ld.dev_id = COALESCE(
+                    ldf.dev,
+                    (
+                        SELECT ldf_cyc.dev
+                        FROM llx_facture f_cyc
+                        INNER JOIN lien_dev_fac ldf_cyc ON ldf_cyc.fac = f_cyc.rowid
+                        WHERE f_cyc.fk_projet = fac.fk_projet
+                          AND f_cyc.fk_soc = fac.fk_soc
+                          AND f_cyc.situation_cycle_ref IS NOT NULL
+                          AND f_cyc.situation_cycle_ref <> ''
+                          AND f_cyc.situation_cycle_ref = fac.situation_cycle_ref
+                        LIMIT 1
+                    )
+                )
+                OR (
+                    ldf.dev IS NULL
+                    AND ld.projet_id = fac.fk_projet
+                    AND ld.dev_soc_id = fac.fk_soc
+                )
+            )
               AND (
-                  (ROUND(ldt.qty, 4) = ROUND(facdet.qty, 4) AND ROUND(ldt.subprice, 4) = ROUND(facdet.subprice, 4))
-                  OR TRIM(ldt.description) = TRIM(facdet.description)
-                  OR (COALESCE(ldt.dev_prod_id, 0) > 0 AND ldt.dev_prod_id = COALESCE(facdet.fk_product, 0))
+                  (ROUND(ld.qty, 4) = ROUND(facdet.qty, 4) AND ROUND(ld.subprice, 4) = ROUND(facdet.subprice, 4))
+                  OR TRIM(ld.description) = TRIM(facdet.description)
               )
             ORDER BY
-                (CASE WHEN ROUND(ldt.qty, 4) = ROUND(facdet.qty, 4) AND ROUND(ldt.subprice, 4) = ROUND(facdet.subprice, 4) THEN 0 ELSE 1 END) ASC,
-                (CASE WHEN TRIM(ldt.description) = TRIM(facdet.description) THEN 0 ELSE 1 END) ASC,
-                ABS(COALESCE(ldt.rang, 0) - COALESCE(facdet.rang, 0)) ASC,
-                ldt.devdet_id ASC
+                (CASE WHEN ROUND(ld.qty, 4) = ROUND(facdet.qty, 4) AND ROUND(ld.subprice, 4) = ROUND(facdet.subprice, 4) THEN 0 ELSE 1 END) ASC,
+                (CASE WHEN TRIM(ld.description) = TRIM(facdet.description) THEN 0 ELSE 1 END) ASC,
+                ABS(COALESCE(ld.rang, 0) - COALESCE(facdet.rang, 0)) ASC,
+                ld.devdet_id ASC
             LIMIT 1
         ) AS matched_devdet_id,
         COALESCE(fac.fk_projet, dev_anc.fk_projet) AS base_projet_id,
@@ -74,35 +106,38 @@ ancrage_situations AS (
       AND (COALESCE(proj_anc.fk_soc, 0) = 0 OR fac.fk_soc = proj_anc.fk_soc)
 ),
 chaine_situations AS (
+    -- Ancrage sur TOUTES les lignes de situation 1 (quel que soit total_ht, même à 0 €)
     SELECT
         anc.facdet_id,
-        anc.dev_id,
-        ldt.devdet_id,
-        ldt.dev_prod_id,
-        anc.base_projet_id AS projet_id,
+        COALESCE(ld.dev_id, anc.resolved_dev_id) AS dev_id,
+        ld.devdet_id,
+        ld.dev_prod_id,
+        COALESCE(anc.base_projet_id, ld.projet_id) AS projet_id,
         CASE
             WHEN anc.manuel_linktask = -1 THEN -1
             WHEN anc.manuel_linktask > 0 THEN anc.manuel_linktask
-            WHEN ldt.task_id IS NOT NULL THEN ldt.task_id
+            WHEN COALESCE(ld.task_id, 0) > 0 THEN ld.task_id
             WHEN anc.nb_tasks = 1 THEN anc.unique_task_id
             ELSE NULL
         END AS task_id,
         CASE
             WHEN anc.manuel_linktask = -1 THEN '1_PROJET_SEUL'
             WHEN anc.manuel_linktask > 0 THEN '2_MANUEL'
-            WHEN ldt.task_id IS NOT NULL THEN '3_AUTO_DEV'
+            WHEN COALESCE(ld.task_id, 0) > 0 THEN '3_AUTO_DEV'
             WHEN anc.nb_tasks = 1 THEN '4_AUTO_MONO_TACHE'
             ELSE NULL
         END AS statut_lien
     FROM ancrage_situations anc
-    LEFT JOIN lignes_dev_taches ldt ON ldt.devdet_id = anc.matched_devdet_id
-    WHERE ldt.task_id IS NOT NULL
+    LEFT JOIN lignes_dev ld ON ld.devdet_id = anc.matched_devdet_id
+    WHERE anc.resolved_dev_id IS NOT NULL
+       OR ld.devdet_id IS NOT NULL
        OR anc.manuel_linktask > 0
        OR anc.manuel_linktask = -1
        OR anc.nb_tasks = 1
 
     UNION ALL
 
+    -- Propagation récursive vers toutes les situations suivantes (S2, S3...) via fk_prev_id
     SELECT
         facdet_suiv.rowid AS facdet_id,
         cs.dev_id,
