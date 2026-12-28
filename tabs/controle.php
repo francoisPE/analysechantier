@@ -7,7 +7,6 @@ if (!$res) die("Include of main fails");
 
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formprojet.class.php';
-require_once dol_buildpath('/analysechantier/class/analysechantier.class.php', 0);
 
 if (!$user->hasRight('analysechantier', 'menu', 'read')) {
     accessforbidden();
@@ -30,41 +29,9 @@ $status_options = array(
 
 $form        = new Form($db);
 $formproject = new FormProjets($db);
-$analyse     = new AnalyseChantier($db);
+$step_url    = dol_buildpath('/analysechantier/ajax/controle_step.php', 1);
 
-$data       = $analyse->getConsolidatedData($year, $project_id, $status_filter);
-$projets    = $data['projets'];
-$has_compta = $data['has_compta'];
-$seuil      = $analyse->getSeuilEcart();
-$url_ajax   = dol_buildpath('/analysechantier/ajax/controle_details.php', 1);
-
-if ($status_filter !== '') {
-    $projets = array_filter($projets, static fn(array $p): bool => ($p['status_label'] ?? 'Non démarré') === $status_filter);
-}
-
-// Par défaut, n'affiche que les chantiers avec au moins une anomalie (écart ou orphelin FAC/FAF)
-$nb_total_projets = count($projets);
-$nb_ok_hidden     = 0;
-if (!$show_all) {
-    $projets_errors = array();
-    foreach ($projets as $pid => $p) {
-        $has_pb = false;
-        foreach (($p['months'] ?? array()) as $m) {
-            if (!empty($m['has_alert_fac']) || !empty($m['has_alert_faf'])) {
-                $has_pb = true;
-                break;
-            }
-        }
-        if ($has_pb) {
-            $projets_errors[$pid] = $p;
-        } else {
-            $nb_ok_hidden++;
-        }
-    }
-    $projets = $projets_errors;
-}
-
-$arrayofjs = array('/analysechantier/js/controle_tooltip.js');
+$arrayofjs = array('/analysechantier/js/controle_tooltip.js', '/analysechantier/js/controle_progress.js');
 llxHeader('', $langs->trans('ControleCompta'), '', '', 0, 0, $arrayofjs);
 
 print load_fiche_titre($langs->trans('ControlePageTitle'), '', 'accountancy');
@@ -82,145 +49,26 @@ print ' <input type="submit" class="button marginleftonly" value="'.dol_escape_h
 print '</div><br>';
 print '</form>';
 
-if (!$show_all && $nb_ok_hidden > 0) {
-    print '<div class="info" style="margin-bottom:10px;">';
-    print '<strong>'.count($projets).'</strong> chantier(s) avec anomalie affiché(s) — <strong>'.$nb_ok_hidden.'</strong> chantier(s) conforme(s) masqué(s). ';
-    print '<a href="'.$_SERVER["PHP_SELF"].'?year='.((int) $year).'&status_filter='.urlencode((string) $status_filter).'&show_all=1">'.$langs->trans('ShowAllProjects').'</a>';
-    print '</div>';
-}
+print '<div id="ac-progress-box" class="fichecenter" style="margin-bottom:12px;"';
+print ' data-step-url="'.dol_escape_htmltag($step_url).'"';
+print ' data-year="'.((int) $year).'"';
+print ' data-project-id="'.((int) $project_id).'"';
+print ' data-status-filter="'.dol_escape_htmltag((string) $status_filter).'"';
+print ' data-show-all="'.((int) $show_all).'"';
+print ' data-self-url="'.dol_escape_htmltag($_SERVER['PHP_SELF']).'"';
+print ' data-msg-no-data="'.dol_escape_htmltag($langs->transnoentitiesnoconv('NoDataForYear', (string) $year)).'"';
+print ' data-msg-no-anomaly="'.dol_escape_htmltag($langs->transnoentitiesnoconv('NoAnomalyForYear', (string) $year)).'"';
+print ' data-msg-show-all="'.dol_escape_htmltag($langs->transnoentitiesnoconv('ShowAllProjects')).'">';
+print '<div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">';
+print '<span id="ac-progress-label">Recherche des chantiers actifs sur '.$year.'...</span>';
+print '<strong id="ac-progress-pct">0 %</strong>';
+print '</div>';
+print '<div style="width:100%; background:#e9ecef; border-radius:4px; height:14px; overflow:hidden; border:1px solid #ccc;">';
+print '<div id="ac-progress-bar" style="width:0%; height:100%; background:#263c5c; transition:width 0.15s ease;"></div>';
+print '</div></div>';
 
-if (empty($projets)) {
-    $empty_msg = (!$show_all && $nb_total_projets > 0)
-        ? $langs->trans('NoAnomalyForYear', (string) $year)
-        : $langs->trans('NoDataForYear', (string) $year);
-    print '<div class="opacitymedium">'.$empty_msg.'</div>';
-} else {
-    $status_key_map = array('Non démarré' => 'StatusNotStarted', 'En cours' => 'StatusInProgress', 'FAE' => 'StatusFAE', 'Terminé' => 'StatusCompleted');
-    foreach ($projets as $pid => $p) {
-        $proj_link = ($pid > 0)
-            ? '<a href="'.DOL_URL_ROOT.'/projet/card.php?id='.$pid.'"><strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']).'</a>'
-            : '<strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']);
-
-        $raw_st     = $p['status_label'] ?? 'Non démarré';
-        $st_trans   = isset($status_key_map[$raw_st]) ? $langs->trans($status_key_map[$raw_st]) : $raw_st;
-        $badge_html = ' <span class="badge '.dol_escape_htmltag($p['status_badge']).' marginleftonly">'.dol_escape_htmltag($st_trans).' ('.price($p['progress_pct']).' %)</span>';
-
-        print '<div class="fichecenter">';
-        print '<div class="titre" style="margin-bottom:6px;">'.$proj_link.$badge_html.'</div>';
-        print $analyse->renderMarketLotsHeader($p['market_lots'] ?? array(), array('devis_ht' => $p['market_devis_ht'] ?? 0.0, 'os_ht' => $p['market_os_ht'] ?? 0.0, 'fac_ht' => $p['market_fac_ht'] ?? 0.0, 'cotraitance_ht' => $p['market_cotraitance_ht'] ?? 0.0));
-        print '<div class="div-table-responsive">';
-        print '<table class="tagtable liste" data-projet-id="'.((int) $pid).'" data-ajax-url="'.$url_ajax.'">';
-
-        print '<tr class="liste_titre">';
-        print '<th></th>';
-        print '<th colspan="10" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSalesFac').'</th>';
-        print '<th colspan="3" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSpecialsSit').'</th>';
-        print '<th colspan="5" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupPurchasesFaf').'</th>';
-        print '</tr>';
-
-        print '<tr class="liste_titre">';
-        print '<th>'.$langs->trans('Month').'</th>';
-        print '<th class="right" data-tt-type="disp_fac" style="border-left:1px solid #ccc;">'.$langs->trans('ColFacByDev').'</th>';
-        print '<th class="right" data-tt-type="cotraitance_fac">'.$langs->trans('ColCotraitanceFac').'</th>';
-        print '<th class="right" data-tt-type="cotraitance">'.$langs->trans('ColCotraitanceFaf').'</th>';
-        print '<th class="right" data-tt-type="penalite">'.$langs->trans('ColPenalties').'</th>';
-        print '<th class="right" data-tt-type="cie">'.$langs->trans('ColCie').'</th>';
-        print '<th class="right" data-tt-type="revision">'.$langs->trans('ColRevision').'</th>';
-        print '<th class="right" data-tt-type="orph_fac">'.$langs->trans('ColOrphDev').'</th>';
-        print '<th class="right" data-tt-type="tab_fac" style="border-left:1px dashed #ccc;">'.$langs->trans('ColTabFac').'</th>';
-        print '<th class="right" data-tt-type="cpt_fac">'.$langs->trans('ColCptFac').'</th>';
-        print '<th class="center">'.$langs->trans('ColStatusFac').'</th>';
-        print '<th class="right" data-tt-type="wec_fae" style="border-left:1px solid #ccc;">'.$langs->trans('WecFaeTitle').'</th>';
-        print '<th class="right" data-tt-type="rg">'.$langs->trans('ColRg').'</th>';
-        print '<th class="right" data-tt-type="prorata">'.$langs->trans('ColProrata').'</th>';
-        print '<th class="right" data-tt-type="disp_faf" style="border-left:1px solid #ccc;">'.$langs->trans('ColDispFaf').'</th>';
-        print '<th class="right" data-tt-type="orph_faf">'.$langs->trans('ColOrphFaf').'</th>';
-        print '<th class="right" data-tt-type="tab_faf">'.$langs->trans('ColTabFaf').'</th>';
-        print '<th class="right" data-tt-type="cpt_faf">'.$langs->trans('ColCptFaf').'</th>';
-        print '<th class="center">'.$langs->trans('ColStatusFaf').'</th>';
-        print '</tr>';
-
-        foreach ($p['months'] as $ym => $m) {
-            $alert_fac = !empty($m['has_alert_fac']);
-            $alert_faf = !empty($m['has_alert_faf']);
-
-            $fac_tips = array();
-            if (abs($m['orph_fac']) >= $seuil)      { $fac_tips[] = $langs->transnoentitiesnoconv('ColOrphDev').' : '.price($m['orph_fac']).' €'; }
-            if (abs($m['ecart_fac_tab']) >= $seuil) { $fac_tips[] = $langs->transnoentitiesnoconv('BadgeGap').' '.$langs->transnoentitiesnoconv('ColTabFac').' : '.price($m['ecart_fac_tab']).' €'; }
-            if (abs($m['ecart_fac_cpt']) >= $seuil) { $fac_tips[] = $langs->transnoentitiesnoconv('BadgeGap').' '.$langs->transnoentitiesnoconv('ColCptFac').' : '.price($m['ecart_fac_cpt']).' €'; }
-
-            $faf_tips = array();
-            if (abs($m['orph_faf']) >= $seuil)      { $faf_tips[] = $langs->transnoentitiesnoconv('ColOrphFaf').' : '.price($m['orph_faf']).' €'; }
-            if (abs($m['ecart_faf_tab']) >= $seuil) { $faf_tips[] = $langs->transnoentitiesnoconv('BadgeGap').' '.$langs->transnoentitiesnoconv('ColTabFaf').' : '.price($m['ecart_faf_tab']).' €'; }
-            if (abs($m['ecart_faf_cpt']) >= $seuil) { $faf_tips[] = $langs->transnoentitiesnoconv('BadgeGap').' '.$langs->transnoentitiesnoconv('ColCptFaf').' : '.price($m['ecart_faf_cpt']).' €'; }
-
-            print '<tr class="oddeven">';
-            print '<td data-ym="'.dol_escape_htmltag($ym).'"><strong>'.dol_escape_htmltag($ym).'</strong></td>';
-
-            print '<td class="right" style="border-left:1px solid #eee;">'.price($m['disp_fac']).' €</td>';
-            print '<td class="right">'.price($m['cotraitance_fac']).' €</td>';
-            print '<td class="right">'.price($m['cotraitance']).' €</td>';
-            print '<td class="right">'.price($m['penalite']).' €</td>';
-            print '<td class="right">'.price($m['cie']).' €</td>';
-            print '<td class="right">'.price($m['revision']).' €</td>';
-            print '<td class="right"'.(abs($m['orph_fac']) >= $seuil ? ' style="color:#b35900; font-weight:bold;"' : '').'>'.price($m['orph_fac']).' €</td>';
-            print '<td class="right" style="border-left:1px dashed #eee;">'.price($m['tab_fac']).' €</td>';
-            print '<td class="right">'.($has_compta ? price($m['cpt_fac']).' €' : '<span class="opacitymedium">-</span>').'</td>';
-            print '<td class="center">';
-            if ($alert_fac) {
-                $fac_ecart_val = (abs($m['ecart_fac_tab']) >= $seuil) ? (float) $m['ecart_fac_tab'] : ((abs($m['ecart_fac_cpt']) >= $seuil) ? (float) $m['ecart_fac_cpt'] : (float) $m['orph_fac']);
-                $badge_txt     = $langs->trans('BadgeGap').' ('.price($fac_ecart_val).' €)';
-                print '<span class="badge badge-status8" title="'.dol_escape_htmltag(implode(' | ', $fac_tips)).'">'.dol_escape_htmltag($badge_txt).'</span>';
-            } else {
-                print '<span class="badge badge-status4">'.$langs->trans('BadgeOk').'</span>';
-            }
-            print '</td>';
-
-            print '<td class="right" style="border-left:1px solid #eee;">'.price($m['wec_fae']).' €</td>';
-            print '<td class="right">'.price($m['rg']).' €</td>';
-            print '<td class="right">'.price($m['prorata']).' €</td>';
-
-            print '<td class="right" style="border-left:1px solid #eee;">'.price($m['disp_faf']).' €</td>';
-            print '<td class="right"'.(abs($m['orph_faf']) >= $seuil ? ' style="color:#b35900; font-weight:bold;"' : '').'>'.price($m['orph_faf']).' €</td>';
-            print '<td class="right">'.price($m['tab_faf']).' €</td>';
-            print '<td class="right">'.($has_compta ? price($m['cpt_faf']).' €' : '<span class="opacitymedium">-</span>').'</td>';
-            print '<td class="center">';
-            if ($alert_faf) {
-                $faf_ecart_val = (abs($m['ecart_faf_tab']) >= $seuil) ? (float) $m['ecart_faf_tab'] : ((abs($m['ecart_faf_cpt']) >= $seuil) ? (float) $m['ecart_faf_cpt'] : (float) $m['orph_faf']);
-                $badge_faf_txt = $langs->trans('BadgeGap').' ('.price($faf_ecart_val).' €)';
-                print '<span class="badge badge-status8" title="'.dol_escape_htmltag(implode(' | ', $faf_tips)).'">'.dol_escape_htmltag($badge_faf_txt).'</span>';
-            } else {
-                print '<span class="badge badge-status4">'.$langs->trans('BadgeOk').'</span>';
-            }
-            print '</td>';
-            print '</tr>';
-        }
-
-        print '<tr class="liste_total">';
-        print '<td><strong>'.$langs->trans('Total').' '.$year.'</strong></td>';
-        print '<td class="right" style="border-left:1px solid #ccc;"><strong>'.price($p['tot_disp_fac']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_cotraitance_fac']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_cotraitance']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_penalite']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_cie']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_revision']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_orph_fac']).' €</strong></td>';
-        print '<td class="right" style="border-left:1px dashed #ccc;"><strong>'.price($p['tot_tab_fac']).' €</strong></td>';
-        print '<td class="right"><strong>'.($has_compta ? price($p['tot_cpt_fac']).' €' : '-').'</strong></td>';
-        print '<td></td>';
-        print '<td class="right" style="border-left:1px solid #ccc;"><strong>'.price($p['tot_wec_fae']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_rg']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_prorata']).' €</strong></td>';
-        print '<td class="right" style="border-left:1px solid #ccc;"><strong>'.price($p['tot_disp_faf']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_orph_faf']).' €</strong></td>';
-        print '<td class="right"><strong>'.price($p['tot_tab_faf']).' €</strong></td>';
-        print '<td class="right"><strong>'.($has_compta ? price($p['tot_cpt_faf']).' €' : '-').'</strong></td>';
-        print '<td></td>';
-        print '</tr>';
-
-        print '</table></div><br></div>';
-    }
-}
+print '<div id="ac-summary-box"></div>';
+print '<div id="ac-results-container"></div>';
 
 llxFooter();
 $db->close();

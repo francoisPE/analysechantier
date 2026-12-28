@@ -220,4 +220,121 @@ class AnalyseChantierControle
         };
         return $res['items'];
     }
+    /**
+     * Retourne la liste légère des projets candidats (filtrée sur project_id et status_filter avant calcul mensuel)
+     * @return array{projects: array<int, array{id: int, ref: string, titre: string, months: string[], st: array, mv: ?array}>, has_compta: bool}
+     */
+    public function getCandidateProjects(int $year, int $project_id = 0, string $status_filter = ''): array
+    {
+        global $conf;
+        $sql_cpt    = "SELECT 1 FROM ".MAIN_DB_PREFIX."accounting_bookkeeping WHERE YEAR(doc_date) = ".$year." AND entity = ".((int) $conf->entity)." LIMIT 1";
+        $res_cpt    = $this->db->query($sql_cpt);
+        $has_compta = ($res_cpt && $this->db->num_rows($res_cpt) > 0);
+
+        $active_map = $this->collectActiveProjectMonths($year, $project_id);
+        $projects   = array();
+
+        foreach ($active_map as $pid => $info) {
+            $st = array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0);
+            $mv = null;
+            if ($pid > 0) {
+                $proj_obj = new Project($this->db);
+                if ($proj_obj->fetch((int) $pid) > 0) {
+                    $mv       = $this->parent->calcul->computeProjectMarketValues($proj_obj);
+                    $tot_marc = (float) ($mv['totals']['grand_total_ht'] ?? 0.0);
+                    $tot_fac  = (float) ($mv['totals']['fac_ht'] ?? 0.0);
+                    if ($tot_marc > 0.0 || $tot_fac > 0.0) {
+                        $pct = ($tot_marc > 0.0) ? round(($tot_fac / $tot_marc) * 100.0, 1) : 100.0;
+                        if ($pct >= 100.0) { $st = array('label' => 'Terminé', 'badge' => 'badge-status6', 'pct' => $pct); }
+                        elseif ($pct >= 95.0) { $st = array('label' => 'FAE', 'badge' => 'badge-status4', 'pct' => $pct); }
+                        elseif ($pct > 0.0) { $st = array('label' => 'En cours', 'badge' => 'badge-status1', 'pct' => $pct); }
+                    }
+                }
+            }
+            if ($status_filter !== '' && $st['label'] !== $status_filter) {
+                continue;
+            }
+            ksort($info['months']);
+            $projects[] = array(
+                'id'     => (int) $pid,
+                'ref'    => (string) $info['ref'],
+                'titre'  => (string) $info['titre'],
+                'months' => array_values($info['months']),
+                'st'     => $st,
+                'mv'     => $mv,
+            );
+        }
+
+        usort($projects, static fn(array $a, array $b): int => strcmp($a['ref'], $b['ref']));
+        return array('projects' => $projects, 'has_compta' => $has_compta);
+    }
+
+    /** Calcule uniquement les données consolidées d'un seul projet sur l'année */
+    public function getSingleProjectConsolidatedData(int $year, int $pid, bool $has_compta): ?array
+    {
+        $cand = $this->getCandidateProjects($year, $pid, '');
+        if (empty($cand['projects'])) {
+            return null;
+        }
+        $info    = $cand['projects'][0];
+        $cat     = $this->parent->categorie;
+        $projets = array();
+        $seuil   = $this->parent->getSeuilEcart();
+        $has_pb  = false;
+
+        foreach ($info['months'] as $ym) {
+            $this->parent->calcul->ensureProjetMonth($projets, $pid, $ym, $info['ref'], $info['titre']);
+            $m = &$projets[$pid]['months'][$ym];
+
+            $m['disp_fac']        = $cat->calcDispFac($pid, $ym)['total'];
+            $m['cotraitance_fac'] = $cat->calcCotraitanceFac($pid, $ym)['total'];
+            $m['cotraitance']     = $cat->calcCotraitanceFaf($pid, $ym)['total'];
+            $m['penalite']        = $cat->calcPenalite($pid, $ym)['total'];
+            $m['cie']             = $cat->calcCie($pid, $ym)['total'];
+            $m['revision']        = $cat->calcRevision($pid, $ym)['total'];
+            $m['orph_fac']        = $cat->calcOrphFac($pid, $ym)['total'];
+            $m['tab_fac']         = $cat->calcTabFac($pid, $ym)['total'];
+            $m['cpt_fac']         = $has_compta ? round($cat->calcComptaColumn($pid, $ym, 'cpt_fac')['total'], 2) : 0.0;
+            $m['wec_fae']         = $cat->calcWecFae($pid, $ym)['total'];
+            $m['rg']              = $cat->calcRg($pid, $ym)['total'];
+            $m['prorata']         = $cat->calcProrata($pid, $ym)['total'];
+            $m['disp_faf']        = $cat->calcDispFaf($pid, $ym)['total'];
+            $m['orph_faf']        = $cat->calcOrphFaf($pid, $ym)['total'];
+            $m['tab_faf']         = $cat->calcTabFaf($pid, $ym)['total'];
+            $m['cpt_faf']         = $has_compta ? round($cat->calcComptaColumn($pid, $ym, 'cpt_faf')['total'], 2) : 0.0;
+
+            $somme_bloc_fac     = $m['disp_fac'] + $m['cotraitance_fac'] + $m['cotraitance'] + $m['penalite'] + $m['cie'] + $m['revision'] + $m['orph_fac'];
+            $m['ecart_fac_tab'] = round($somme_bloc_fac - $m['tab_fac'], 2);
+            $m['ecart_fac_cpt'] = $has_compta ? round($m['tab_fac'] - $m['cpt_fac'], 2) : 0.0;
+            $m['has_alert_fac'] = (abs($m['orph_fac']) >= $seuil || abs($m['ecart_fac_tab']) >= $seuil || abs($m['ecart_fac_cpt']) >= $seuil);
+
+            $m['ecart_faf_tab'] = round(($m['disp_faf'] + $m['orph_faf']) - $m['tab_faf'], 2);
+            $m['ecart_faf_cpt'] = $has_compta ? round($m['tab_faf'] - $m['cpt_faf'], 2) : 0.0;
+            $m['has_alert_faf'] = (abs($m['orph_faf']) >= $seuil || abs($m['ecart_faf_tab']) >= $seuil || abs($m['ecart_faf_cpt']) >= $seuil);
+
+            if ($m['has_alert_fac'] || $m['has_alert_faf']) {
+                $has_pb = true;
+            }
+            foreach (array('disp_fac', 'cotraitance_fac', 'cotraitance', 'penalite', 'cie', 'revision', 'orph_fac', 'tab_fac', 'cpt_fac', 'wec_fae', 'rg', 'prorata', 'disp_faf', 'orph_faf', 'tab_faf', 'cpt_faf') as $k) {
+                $projets[$pid]['tot_'.$k] += $m[$k];
+            }
+            unset($m);
+        }
+
+        $projets[$pid]['has_problem']           = $has_pb;
+        $projets[$pid]['status_label']          = $info['st']['label'];
+        $projets[$pid]['status_badge']          = $info['st']['badge'];
+        $projets[$pid]['progress_pct']          = $info['st']['pct'];
+        $projets[$pid]['tot_cpt_fac']           = round((float) $projets[$pid]['tot_cpt_fac'], 2);
+        $projets[$pid]['tot_cpt_faf']           = round((float) $projets[$pid]['tot_cpt_faf'], 2);
+        if ($info['mv'] !== null) {
+            $projets[$pid]['market_lots']           = $info['mv']['lots'];
+            $projets[$pid]['market_devis_ht']       = $info['mv']['totals']['devis_ht'];
+            $projets[$pid]['market_os_ht']          = $info['mv']['totals']['os_ht'];
+            $projets[$pid]['market_fac_ht']         = $info['mv']['totals']['fac_ht'];
+            $projets[$pid]['market_cotraitance_ht'] = $info['mv']['totals']['cotraitance_ht'];
+        }
+        return $projets[$pid];
+    }
+
 }
