@@ -13,7 +13,8 @@ class AnalyseChantierControle
      * Collecte tous les couples (projet_id, mois) actifs sur l'année demandée
      * @return array<int, array{ref: string, titre: string, months: string[]}>
      */
-    private function collectActiveProjectMonths(int $year, int $project_id): array
+    /** @return array<int, array{ref: string, titre: string, months: string[]}> */
+    private function collectActiveProjectMonths(int $project_id): array
     {
         global $conf;
         $ent   = (int) $conf->entity;
@@ -33,9 +34,7 @@ class AnalyseChantierControle
             $found[$pid]['months'][$ym] = $ym;
         };
 
-        // 1. Ventes (an_facdet_task)
-        $sql1  = "SELECT projet, projet_ref, projet_titre, mois, is_same_tier FROM ".MAIN_DB_PREFIX."an_facdet_task ";
-        $sql1 .= "WHERE YEAR(datef) = ".$year." AND entity = ".$ent;
+        $sql1  = "SELECT projet, projet_ref, projet_titre, mois, is_same_tier FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE entity = ".$ent;
         if ($project_id > 0) {
             $sql1 .= " AND projet = ".$project_id;
         }
@@ -50,9 +49,7 @@ class AnalyseChantierControle
             }
         }
 
-        // 2. Achats (an_fafdet_task)
-        $sql2  = "SELECT projet, projet_ref, projet_titre, mois FROM ".MAIN_DB_PREFIX."an_fafdet_task ";
-        $sql2 .= "WHERE YEAR(datef) = ".$year." AND entity = ".$ent;
+        $sql2  = "SELECT projet, projet_ref, projet_titre, mois FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE entity = ".$ent;
         if ($project_id > 0) {
             $sql2 .= " AND projet = ".$project_id;
         }
@@ -63,7 +60,6 @@ class AnalyseChantierControle
             }
         }
 
-        // 3. Compta (accounting_bookkeeping)
         $sql3  = "SELECT DATE_FORMAT(b.doc_date, '%Y-%m') AS mois, COALESCE(f.fk_projet, ff.fk_projet, 0) AS projet, ";
         $sql3 .= "COALESCE(p1.ref, p2.ref) AS projet_ref, COALESCE(p1.title, p2.title) AS projet_titre ";
         $sql3 .= "FROM ".MAIN_DB_PREFIX."accounting_bookkeeping b ";
@@ -71,7 +67,7 @@ class AnalyseChantierControle
         $sql3 .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn ff ON (b.doc_type = 'supplier_invoice' AND ff.rowid = b.fk_doc) ";
         $sql3 .= "LEFT JOIN ".MAIN_DB_PREFIX."projet p1 ON p1.rowid = f.fk_projet ";
         $sql3 .= "LEFT JOIN ".MAIN_DB_PREFIX."projet p2 ON p2.rowid = ff.fk_projet ";
-        $sql3 .= "WHERE YEAR(b.doc_date) = ".$year." AND b.entity = ".$ent." AND b.doc_type IN ('customer_invoice', 'supplier_invoice')";
+        $sql3 .= "WHERE b.entity = ".$ent." AND b.doc_type IN ('customer_invoice', 'supplier_invoice')";
         if ($project_id > 0) {
             $sql3 .= " AND COALESCE(f.fk_projet, ff.fk_projet, 0) = ".$project_id;
         }
