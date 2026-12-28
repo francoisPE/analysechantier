@@ -51,7 +51,8 @@ class modAnalyseChantier extends DolibarrModules
         $this->warnings_activation_ext = array();
 
         $this->const = array(
-            array('ANALYSECHANTIER_COMPTES_COTRAITANCE', 'chaine', '704001%', 'Préfixes des comptes de cotraitance', 0),
+            array('ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF', 'chaine', '704002%', 'Préfixes des comptes de cotraitance FAF', 0),
+            array('ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC', 'chaine', '704001%', 'Préfixes des comptes de cotraitance FAC', 0),
             array('ANALYSECHANTIER_COMPTES_PENALITE', 'chaine', '70473%', 'Préfixes des comptes de pénalités', 0),
             array('ANALYSECHANTIER_COMPTES_CIE', 'chaine', '70471%', 'Préfixes des comptes CIE', 0),
             array('ANALYSECHANTIER_COMPTES_REVISION', 'chaine', '70472%', 'Préfixes des comptes de révision de prix', 0),

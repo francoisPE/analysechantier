@@ -10,6 +10,7 @@ lignes_dev_taches AS (
     SELECT
         dev.rowid AS dev_id,
         dev.fk_projet AS projet_id,
+        dev.fk_soc AS dev_soc_id,
         devdet.rowid AS devdet_id,
         devdet.fk_product AS dev_prod_id,
         devdet.rang AS rang,
@@ -19,9 +20,12 @@ lignes_dev_taches AS (
         devdet.total_ht,
         devdet_ext.linktask AS task_id
     FROM llx_propal dev
+    INNER JOIN llx_projet proj_d ON proj_d.rowid = dev.fk_projet
     INNER JOIN llx_propaldet devdet ON devdet.fk_propal = dev.rowid
     INNER JOIN llx_propaldet_extrafields devdet_ext ON devdet_ext.fk_object = devdet.rowid
     WHERE devdet_ext.linktask > 0
+      AND proj_d.fk_soc > 0
+      AND dev.fk_soc = proj_d.fk_soc
 ),
 stats_taches_projet AS (
     SELECT
@@ -59,13 +63,16 @@ ancrage_situations AS (
     INNER JOIN llx_facturedet facdet ON facdet.fk_facture = fac.rowid
     LEFT JOIN lien_dev_fac ldf ON ldf.fac = fac.rowid
     LEFT JOIN llx_propal dev_anc ON dev_anc.rowid = ldf.dev
+    INNER JOIN llx_projet proj_anc ON proj_anc.rowid = COALESCE(fac.fk_projet, dev_anc.fk_projet)
     LEFT JOIN llx_facturedet_extrafields facdet_ext ON facdet_ext.fk_object = facdet.rowid
-    LEFT JOIN stats_taches_projet stp ON stp.projet_id = COALESCE(fac.fk_projet, dev_anc.fk_projet)
+    LEFT JOIN stats_taches_projet stp ON stp.projet_id = proj_anc.rowid
     WHERE fac.fk_statut > 0
       AND fac.type != 3
       AND facdet.product_type IN (0, 1)
       AND (facdet.fk_prev_id IS NULL OR facdet.fk_prev_id = 0)
       AND (facdet.fk_remise_except IS NULL OR facdet.fk_remise_except = 0)
+      AND proj_anc.fk_soc > 0
+      AND fac.fk_soc = proj_anc.fk_soc
 ),
 chaine_situations AS (
     SELECT
@@ -73,7 +80,7 @@ chaine_situations AS (
         anc.dev_id,
         ldt.devdet_id,
         ldt.dev_prod_id,
-        COALESCE(anc.base_projet_id, ldt.projet_id) AS projet_id,
+        anc.base_projet_id AS projet_id,
         CASE
             WHEN anc.manuel_linktask = -1 THEN -1
             WHEN anc.manuel_linktask > 0 THEN anc.manuel_linktask
@@ -121,6 +128,25 @@ chaine_situations_unique AS (
         SUBSTRING(MIN(statut_lien), 3) AS statut_lien
     FROM chaine_situations
     GROUP BY facdet_id
+),
+special_prefixes AS (
+    SELECT
+        c.entity,
+        TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(c.value, ',', n.n), ',', -1)) AS pattern
+    FROM llx_const c
+    INNER JOIN (
+        SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5
+        UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9 UNION ALL SELECT 10
+    ) n ON CHAR_LENGTH(c.value) - CHAR_LENGTH(REPLACE(c.value, ',', '')) >= n.n - 1
+    WHERE c.name IN (
+        'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC',
+        'ANALYSECHANTIER_COMPTES_PENALITE',
+        'ANALYSECHANTIER_COMPTES_CIE',
+        'ANALYSECHANTIER_COMPTES_REVISION',
+        'ANALYSECHANTIER_COMPTES_RG'
+    )
+      AND c.value IS NOT NULL
+      AND TRIM(c.value) <> ''
 ),
 base_lignes AS (
     SELECT
@@ -177,6 +203,8 @@ SELECT
     b.entity,
     soc.rowid AS soc_id,
     soc.nom AS client_nom,
+    COALESCE(proj.fk_soc, 0) AS proj_soc_id,
+    CASE WHEN b.resolved_projet_id > 0 AND COALESCE(proj.fk_soc, 0) > 0 AND b.fk_soc = proj.fk_soc THEN 1 ELSE 0 END AS is_same_tier,
     b.facdet,
     b.fk_prev_id,
     b.rang,
@@ -194,12 +222,27 @@ SELECT
     proj.ref AS projet_ref,
     proj.title AS projet_titre,
     COALESCE(stp_final.nb_tasks, 0) AS nb_tasks_projet,
-    COALESCE(
-        b.cs_task_id,
-        CASE WHEN b.resolved_projet_id > 0 AND COALESCE(stp_final.nb_tasks, 0) = 0 THEN -1 ELSE 0 END
-    ) AS task,
     CASE
+        WHEN b.resolved_projet_id > 0 AND COALESCE(proj.fk_soc, 0) > 0 AND b.fk_soc <> proj.fk_soc THEN 0
+        WHEN b.cs_task_id IS NOT NULL THEN b.cs_task_id
+        WHEN EXISTS (
+            SELECT 1 FROM special_prefixes sp
+            WHERE sp.entity IN (0, b.entity)
+              AND sp.pattern <> ''
+              AND b.account_number LIKE sp.pattern
+        ) THEN -1
+        WHEN b.resolved_projet_id > 0 AND COALESCE(stp_final.nb_tasks, 0) = 0 THEN -1
+        ELSE 0
+    END AS task,
+    CASE
+        WHEN b.resolved_projet_id > 0 AND COALESCE(proj.fk_soc, 0) > 0 AND b.fk_soc <> proj.fk_soc THEN 'AUTRE_TIERS'
         WHEN b.cs_statut_lien IS NOT NULL THEN b.cs_statut_lien
+        WHEN EXISTS (
+            SELECT 1 FROM special_prefixes sp
+            WHERE sp.entity IN (0, b.entity)
+              AND sp.pattern <> ''
+              AND b.account_number LIKE sp.pattern
+        ) THEN 'COMPTE_SPECIAL'
         WHEN b.resolved_projet_id > 0 AND COALESCE(stp_final.nb_tasks, 0) = 0 THEN 'PROJET_SEUL'
         ELSE 'ORPHELIN'
     END AS statut_lien

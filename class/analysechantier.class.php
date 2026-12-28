@@ -57,28 +57,26 @@ class AnalyseChantier
         return false;
     }
 
-    public function getFacSpecialType(string $account_number): ?string
-    {
-        static $map = null;
-        if ($map === null) {
-            $map = array(
-                'penalite' => $this->getAccountPrefixes('ANALYSECHANTIER_COMPTES_PENALITE', '70473%'),
-                'rg'       => $this->getAccountPrefixes('ANALYSECHANTIER_COMPTES_RG', '4117%'),
-                'cie'      => $this->getAccountPrefixes('ANALYSECHANTIER_COMPTES_CIE', '70471%'),
-                'revision' => $this->getAccountPrefixes('ANALYSECHANTIER_COMPTES_REVISION', '70472%')
-            );
-        }
-        foreach ($map as $type => $patterns) {
-            if ($this->matchAccount($account_number, $patterns)) { return $type; }
-        }
-        return null;
-    }
-
     public function isCotraitanceAccount(string $account_number): bool
     {
-        static $patterns = null;
-        if ($patterns === null) { $patterns = $this->getAccountPrefixes('ANALYSECHANTIER_COMPTES_COTRAITANCE', '704001%'); }
-        return $this->matchAccount($account_number, $patterns);
+        return $this->matchAccountPattern($account_number, getDolGlobalString('ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF'));
+    }
+
+    public function getFacSpecialType(string $account_number): ?string
+    {
+        $map = array(
+            'cotraitance_fac' => 'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC',
+            'penalite'        => 'ANALYSECHANTIER_COMPTES_PENALITE',
+            'cie'             => 'ANALYSECHANTIER_COMPTES_CIE',
+            'revision'        => 'ANALYSECHANTIER_COMPTES_REVISION',
+            'rg'              => 'ANALYSECHANTIER_COMPTES_RG',
+        );
+        foreach ($map as $type => $const_name) {
+            if ($this->matchAccountPattern($account_number, getDolGlobalString($const_name))) {
+                return $type;
+            }
+        }
+        return null;
     }
 
     public function resolveLineAccountNumber(object $line, string $side = 'sell'): string
@@ -250,6 +248,11 @@ class AnalyseChantier
     {
         $val = (getDolGlobalString('ANALYSECHANTIER_HEURE_JOUR') !== '') ? getDolGlobalFloat('ANALYSECHANTIER_HEURE_JOUR') : 7.0;
         return ($val > 0.0) ? $val : 7.0;
+    }
+
+    public function isCotraitanceAccount(string $account_number): bool
+    {
+        return $this->matchAccountPattern($account_number, getDolGlobalString('ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF'));
     }
 
     public function getProjectTasksOptions(int $project_id, string $empty_label = '-- À ventiler --'): array { return $this->dispatch->getProjectTasksOptions($project_id, $empty_label); }

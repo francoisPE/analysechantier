@@ -87,7 +87,7 @@ chaine_faf AS (
 
     UNION ALL
 
-    -- Propagation vers les avoirs / factures de remplacement (fk_facture_source)
+    -- Propagation récursive vers les avoirs / factures de remplacement (fk_facture_source)
     SELECT
         fafdet_avoir.rowid AS fafdet_id,
         cf.cde_id,
@@ -118,6 +118,22 @@ chaine_faf_unique AS (
         SUBSTRING(MIN(statut_lien), 3) AS statut_lien
     FROM chaine_faf
     GROUP BY fafdet_id
+),
+special_prefixes_faf AS (
+    SELECT
+        c.entity,
+        TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(c.value, ',', n.n), ',', -1)) AS pattern
+    FROM llx_const c
+    INNER JOIN (
+        SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5
+        UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9 UNION ALL SELECT 10
+    ) n ON CHAR_LENGTH(c.value) - CHAR_LENGTH(REPLACE(c.value, ',', '')) >= n.n - 1
+    WHERE c.name IN (
+        'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF',
+        'ANALYSECHANTIER_COMPTES_CIE'
+    )
+      AND c.value IS NOT NULL
+      AND TRIM(c.value) <> ''
 ),
 base_faf AS (
     SELECT
@@ -184,10 +200,25 @@ SELECT
     COALESCE(stp.nb_tasks, 0) AS nb_tasks_projet,
     COALESCE(
         b.cf_task_id,
-        CASE WHEN b.resolved_projet_id > 0 AND COALESCE(stp.nb_tasks, 0) = 0 THEN -1 ELSE 0 END
+        CASE
+            WHEN EXISTS (
+                SELECT 1 FROM special_prefixes_faf sp
+                WHERE sp.entity IN (0, b.entity)
+                  AND sp.pattern <> ''
+                  AND b.account_number LIKE sp.pattern
+            ) THEN -1
+            WHEN b.resolved_projet_id > 0 AND COALESCE(stp.nb_tasks, 0) = 0 THEN -1
+            ELSE 0
+        END
     ) AS task,
     CASE
         WHEN b.cf_statut_lien IS NOT NULL THEN b.cf_statut_lien
+        WHEN EXISTS (
+            SELECT 1 FROM special_prefixes_faf sp
+            WHERE sp.entity IN (0, b.entity)
+              AND sp.pattern <> ''
+              AND b.account_number LIKE sp.pattern
+        ) THEN 'COMPTE_SPECIAL'
         WHEN b.resolved_projet_id > 0 AND COALESCE(stp.nb_tasks, 0) = 0 THEN 'PROJET_SEUL'
         ELSE 'ORPHELIN'
     END AS statut_lien

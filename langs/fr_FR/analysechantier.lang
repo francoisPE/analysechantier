@@ -153,3 +153,15 @@ NoOrphanFaf = Aucune ligne de facture fournisseur orpheline.
 StatusOrphanCol = Anomalie / Statut
 
 PurchasesWithoutProduct = Achats sans produit associé
+
+ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF = Comptes Cotraitance FAF
+ANALYSECHANTIER_COMPTES_COTRAITANCE_FAFTooltip = Préfixes des comptes de cotraitance achats déduits du CA (ex : 704002%, séparés par des virgules)
+ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC = Comptes Cotraitance FAC
+ANALYSECHANTIER_COMPTES_COTRAITANCE_FACTooltip = Préfixes des comptes de cotraitance ventes isolés comme les pénalités (ex : 704001%, séparés par des virgules)
+ColCotraitanceFaf = Cotraitance FAF
+ColCotraitanceFac = Cotraitance FAC
+
+ColFacByDev = FAC rattachées par dev
+ColCotraitanceFaf = Cotraitance FAF
+ColCotraitanceFac = Cotraitance FAC
+ColOrphDev = Orphelines dev

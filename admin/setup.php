@@ -16,11 +16,12 @@ $langs->loadLangs(array("admin", "accountancy", "analysechantier@analysechantier
 $action = GETPOST('action', 'aZ09');
 
 $account_consts = array(
-    'ANALYSECHANTIER_COMPTES_COTRAITANCE' => '704001%',
-    'ANALYSECHANTIER_COMPTES_PENALITE'    => '70473%',
-    'ANALYSECHANTIER_COMPTES_CIE'         => '70471%',
-    'ANALYSECHANTIER_COMPTES_REVISION'    => '70472%',
-    'ANALYSECHANTIER_COMPTES_RG'          => '4117%',
+    'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF' => '704002%',
+    'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC' => '704001%',
+    'ANALYSECHANTIER_COMPTES_PENALITE'        => '70473%',
+    'ANALYSECHANTIER_COMPTES_CIE'             => '70471%',
+    'ANALYSECHANTIER_COMPTES_REVISION'        => '70472%',
+    'ANALYSECHANTIER_COMPTES_RG'              => '4117%',
 );
 
 $general_consts = array(

@@ -153,3 +153,15 @@ NoOrphanFaf = No orphan supplier invoice lines.
 StatusOrphanCol = Anomaly / Status
 
 PurchasesWithoutProduct = Purchases without associated product
+
+ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF = Co-contracting FAF accounts
+ANALYSECHANTIER_COMPTES_COTRAITANCE_FAFTooltip = Co-contracting purchase account prefixes deducted from revenue (e.g. 704002%, comma-separated)
+ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC = Co-contracting FAC accounts
+ANALYSECHANTIER_COMPTES_COTRAITANCE_FACTooltip = Co-contracting sales account prefixes isolated like penalties (e.g. 704001%, comma-separated)
+ColCotraitanceFaf = Co-contracting FAF
+ColCotraitanceFac = Co-contracting FAC
+
+ColFacByDev = FAC linked by quote
+ColCotraitanceFaf = Co-contracting FAF
+ColCotraitanceFac = Co-contracting FAC
+ColOrphDev = Quote orphans
