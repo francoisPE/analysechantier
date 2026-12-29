@@ -273,16 +273,42 @@ class AnalyseChantier
         global $langs;
         $langs->load('analysechantier@analysechantier');
 
+        $grand_tot = (float) ($totals['grand_total_ht'] ?? 0.0);
+        $devis_tot = (float) ($totals['devis_ht'] ?? 0.0);
+        $fac_tot   = (float) ($totals['fac_ht'] ?? 0.0);
+        $ec_os_fac = (float) ($totals['ecart_os_fac'] ?? 0.0);
+        $ec_dev_os = (float) ($totals['ecart_devis_os'] ?? 0.0);
+
+        // Catégorie sans OS : Somme des devis signés ou facturés
         if (empty($lots)) {
-            return '<div class="opacitymedium small" style="margin-bottom:6px;">'.$langs->trans('MarketNoLot').'</div>';
+            if ($devis_tot <= 0.0 && $fac_tot <= 0.0) {
+                return '<div class="opacitymedium small" style="margin-bottom:6px;">'.$langs->trans('MarketNoLot').'</div>';
+            }
+            $badge_df = (abs($ec_dev_os) < 0.01)
+                ? '<span class="badge badge-status4">FAC 100% = Devis</span>'
+                : '<span class="badge badge-status8">Écart Devis/FAC : '.price($ec_dev_os).' € (FAC : '.price($fac_tot).' €)</span>';
+
+            $html  = '<div class="div-table-responsive-no-min" style="margin-bottom:8px;">';
+            $html .= '<table class="noborder centpercent" style="font-size:12px;">';
+            $html .= '<tr class="liste_titre">';
+            $html .= '<th>Catégorie</th>';
+            $html .= '<th>'.$langs->trans('MarketQuotesDetail').'</th>';
+            $html .= '<th>'.$langs->trans('MarketInvoicesDetail').'</th>';
+            $html .= '<th class="right">Contrôle Devis / FAC 100%</th>';
+            $html .= '<th class="right">Total Devis HT</th>';
+            $html .= '</tr>';
+            $html .= '<tr class="liste_total">';
+            $html .= '<td><span class="badge badge-status1">Sans OS (Devis signés / facturés)</span></td>';
+            $html .= '<td>'.dol_escape_htmltag((string) ($totals['devis_refs'] ?? '-')).'</td>';
+            $html .= '<td>'.dol_escape_htmltag((string) ($totals['fac_refs'] ?? '-')).'</td>';
+            $html .= '<td class="right">'.$badge_df.'</td>';
+            $html .= '<td class="right"><strong>'.price($devis_tot).' €</strong></td>';
+            $html .= '</tr>';
+            $html .= '</table></div>';
+            return $html;
         }
 
-        $grand_tot  = (float) ($totals['grand_total_ht'] ?? 0.0);
-        $devis_tot  = (float) ($totals['devis_ht'] ?? 0.0);
-        $fac_tot    = (float) ($totals['fac_ht'] ?? 0.0);
-        $ec_os_fac  = (float) ($totals['ecart_os_fac'] ?? 0.0);
-        $ec_dev_os  = (float) ($totals['ecart_devis_os'] ?? 0.0);
-
+        // Catégorie avec OS : Marché + Avenants par lot
         $html  = '<div class="div-table-responsive-no-min" style="margin-bottom:8px;">';
         $html .= '<table class="noborder centpercent" style="font-size:12px;">';
         $html .= '<tr class="liste_titre">';

@@ -86,7 +86,7 @@ class AnalyseChantierCalcul
         return $ascending ? array_reverse($list) : $list;
     }
 
-    /** @return array{lots: array<int, array<string, mixed>>, totals: array<string, float>} */
+    /** @return array{mode: string, lots: array<int, array<string, mixed>>, totals: array<string, float>} */
     public function computeProjectMarketValues(Project $proj): array
     {
         require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
@@ -96,7 +96,6 @@ class AnalyseChantierCalcul
         $cat   = $this->parent->categorie;
         $seuil = $this->parent->getSeuilEcart();
 
-        // 1. Récupération des commandes (OS) et qualification marche / lot via les méthodes natives
         $commandes = array();
         foreach (($proj->get_element_list('commande', 'commande') ?: array()) as $cid) {
             $c = new Commande($this->db);
@@ -105,12 +104,9 @@ class AnalyseChantierCalcul
                 $commandes[(int) $c->id] = $c;
             }
         }
-        uasort($commandes, static fn(Commande $a, Commande $b): int => ($a->date_commande <=> $b->date_commande) ?: strcmp((string) $a->ref, (string) $b->ref));
-        $cat->resolveProjectOsLots($commandes);
 
-        // 2. Récupération des factures et repérage de la dernière situation à 100 % de chaque cycle
+        // Récupération des factures et repérage de la dernière situation à 100 % par cycle
         $last_sit_by_cycle = array();
-        $std_facs_by_cde   = array();
         $all_facs          = array();
         foreach (($proj->get_element_list('facture', 'facture') ?: array()) as $fid) {
             $f = new Facture($this->db);
@@ -125,12 +121,63 @@ class AnalyseChantierCalcul
             }
         }
 
-        // 3. Regroupement par lot : osmarche + osavenant (hors osevolution)
-        $lots_map   = array();
-        $propal_ids = array();
+        // =====================================================================
+        // CAS 1 : AUCUN OS -> Pas de marché, somme des devis signés ou facturés
+        // =====================================================================
+        if (empty($commandes)) {
+            $devis_ht   = 0.0;
+            $devis_refs = array();
+            foreach (($proj->get_element_list('propal', 'propal') ?: array()) as $pid_prop) {
+                $prop = new Propal($this->db);
+                if ($prop->fetch((int) $pid_prop) > 0 && in_array((int) $prop->statut, array(Propal::STATUS_SIGNED, Propal::STATUS_BILLED), true)) {
+                    $devis_ht    += $cat->calcDocumentNetMarketHT($prop, false);
+                    $devis_refs[] = (string) $prop->ref;
+                }
+            }
+
+            // Somme facturée à 100 % (dernière situation par cycle + factures standard)
+            $fac_100  = 0.0;
+            $fac_refs = array();
+            foreach ($last_sit_by_cycle as $sf) {
+                $fac_100   += $cat->calcDocumentNetMarketHT($sf, true);
+                $fac_refs[] = (string) $sf->ref.' (100%)';
+            }
+            foreach ($all_facs as $af) {
+                if ((int) $af->type !== Facture::TYPE_SITUATION) {
+                    $fac_100   += $cat->calcDocumentNetMarketHT($af, false);
+                    $fac_refs[] = (string) $af->ref;
+                }
+            }
+
+            $devis_ht = round($devis_ht, 2);
+            $fac_100  = round($fac_100, 2);
+            $ecart_df = round($devis_ht - $fac_100, 2);
+
+            $totals = array(
+                'devis_ht'       => $devis_ht,
+                'devis_refs'     => implode(', ', $devis_refs),
+                'os_ht'          => 0.0,
+                'fac_ht'         => $fac_100,
+                'fac_refs'       => implode(', ', $fac_refs),
+                'ecart_os_fac'   => 0.0,
+                'ecart_devis_os' => $ecart_df,
+                'cotraitance_ht' => 0.0,
+                'grand_total_ht' => $devis_ht,
+            );
+            return array('mode' => 'devis_seul', 'lots' => array(), 'totals' => $totals);
+        }
+
+        // =====================================================================
+        // CAS 2 : AVEC OS -> Marché = osmarche + osavenant par lot
+        // =====================================================================
+        uasort($commandes, static fn(Commande $a, Commande $b): int => ($a->date_commande <=> $b->date_commande) ?: strcmp((string) $a->ref, (string) $b->ref));
+        $cat->resolveProjectOsLots($commandes);
+
+        $lots_map        = array();
+        $propal_ids      = array();
+        $std_facs_by_cde = array();
         foreach ($commandes as $cde) {
-            $mtype = (string) ($cde->array_options['options_marche'] ?? '');
-            if (!in_array($mtype, array('osmarche', 'osavenant'), true)) {
+            if (!in_array((string) ($cde->array_options['options_marche'] ?? ''), array('osmarche', 'osavenant'), true)) {
                 continue;
             }
             $lot_name = trim((string) ($cde->array_options['options_lot'] ?? '')) ?: 'sansnom';
@@ -157,7 +204,6 @@ class AnalyseChantierCalcul
             }
         }
 
-        // 4. Vérification Facture de situation à 100 % vs OS (osmarche + osavenant) par lot
         $lots   = array();
         $totals = array('devis_ht' => 0.0, 'os_ht' => 0.0, 'fac_ht' => 0.0, 'ecart_os_fac' => 0.0, 'ecart_devis_os' => 0.0, 'cotraitance_ht' => 0.0, 'grand_total_ht' => 0.0);
         foreach ($lots_map as $lot_name => $ldata) {
@@ -176,24 +222,12 @@ class AnalyseChantierCalcul
             $os_val  = round($ldata['os_ht'], 2);
             $fac_val = round($fac_100, 2);
             $ecart   = round($os_val - $fac_val, 2);
-            $lots[]  = array(
-                'cycle_ref'  => $lot_name,
-                'devis_refs' => implode(', ', $ldata['devis_refs']),
-                'os_refs'    => implode(', ', $ldata['os_refs']),
-                'fac_refs'   => implode(', ', $ldata['fac_refs']),
-                'devis_ht'   => 0.0,
-                'os_ht'      => $os_val,
-                'fac_ht'     => $fac_val,
-                'ecart_ht'   => $ecart,
-                'is_ok'      => (abs($ecart) < $seuil),
-                'retained'   => $os_val,
-            );
+            $lots[]  = array('cycle_ref' => $lot_name, 'devis_refs' => implode(', ', $ldata['devis_refs']), 'os_refs' => implode(', ', $ldata['os_refs']), 'fac_refs' => implode(', ', $ldata['fac_refs']), 'devis_ht' => 0.0, 'os_ht' => $os_val, 'fac_ht' => $fac_val, 'ecart_ht' => $ecart, 'is_ok' => (abs($ecart) < $seuil), 'retained' => $os_val);
             $totals['os_ht']          += $os_val;
             $totals['fac_ht']         += $fac_val;
             $totals['grand_total_ht'] += $os_val;
         }
 
-        // 5. Vérification globale avec le total des devis uniques liés (gère 1 devis pour plusieurs osmarche)
         foreach ($propal_ids as $pid_prop) {
             $prop = new Propal($this->db);
             if ($prop->fetch($pid_prop) > 0 && in_array((int) $prop->statut, array(Propal::STATUS_SIGNED, Propal::STATUS_BILLED), true)) {
@@ -207,7 +241,7 @@ class AnalyseChantierCalcul
         $totals['ecart_devis_os'] = round($totals['devis_ht'] - $totals['os_ht'], 2);
         $totals['grand_total_ht'] = round($totals['os_ht'], 2);
 
-        return array('lots' => $lots, 'totals' => $totals);
+        return array('mode' => 'os', 'lots' => $lots, 'totals' => $totals);
     }
 
     /** @return array{label: string, badge: string, pct: float} */

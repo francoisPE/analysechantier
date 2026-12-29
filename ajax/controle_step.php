@@ -69,12 +69,18 @@ if ($step === 'header') {
 
     $raw_st     = $p['status_label'] ?? 'Non démarré';
     $st_trans   = isset($status_key_map[$raw_st]) ? $langs->trans($status_key_map[$raw_st]) : $raw_st;
-    $badge_html = ' <span class="badge '.dol_escape_htmltag($p['status_badge']).' marginleftonly">'.dol_escape_htmltag($st_trans).' ('.price($p['progress_pct']).' %)</span>';
+    $market_mode = (string) ($p['market_mode'] ?? 'os');
+    $mode_badge  = ($pid > 0)
+        ? (($market_mode === 'devis_seul')
+            ? ' <span class="badge badge-status1 marginleftonly">Base : Devis signés/facturés (sans OS)</span>'
+            : ' <span class="badge badge-status4 marginleftonly">Base : Marché OS + Avenants</span>')
+        : '';
+    $badge_html  = ' <span class="badge '.dol_escape_htmltag($p['status_badge']).' marginleftonly">'.dol_escape_htmltag($st_trans).' ('.price($p['progress_pct']).' %)</span>'.$mode_badge;
 
     ob_start();
     print '<div class="fichecenter" id="ac-proj-block-'.$pid.'">';
     print '<div class="titre" style="margin-bottom:6px;">'.$proj_link.$badge_html.'</div>';
-    print $analyse->renderMarketLotsHeader($p['market_lots'], array('devis_ht' => $p['market_devis_ht'], 'os_ht' => $p['market_os_ht'], 'fac_ht' => $p['market_fac_ht'], 'cotraitance_ht' => $p['market_cotraitance_ht']));
+    print $analyse->renderMarketLotsHeader($p['market_lots'], $p['market_totals'] ?? array());
     print '<div class="div-table-responsive">';
     print '<table class="tagtable liste" id="ac-proj-table-'.$pid.'" data-projet-id="'.$pid.'" data-ajax-url="'.$url_ajax.'">';
     print '<thead>';
