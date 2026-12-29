@@ -1,76 +1,115 @@
-$(function() {
-    $(document).on('click', '#ac-btn-unlock-links', function(e) {
-        e.preventDefault();
-        var $btn       = $(this);
-        var $statusBar = $('#ac-links-status-bar');
-        var unlocked   = $btn.attr('data-unlocked') === '1';
+jQuery(document).ready(function($) {
+    var $wrapper    = $('#ac-links-wrapper');
+    var $btnUnlock  = $('#ac-btn-unlock-links');
+    var $btnEditRef = $('#ac-btn-toggle-refs');
+    var $btnSaveRef = $('#ac-btn-save-refs');
+    var $statusBar  = $('#ac-links-status-bar');
+    if ($wrapper.length === 0) return;
 
-        var txtUnlock   = $btn.attr('data-label-unlock') || 'Corriger les liens';
-        var txtLock     = $btn.attr('data-label-lock') || 'Verrouiller les liens';
-        var msgReadOnly = $statusBar.attr('data-msg-readonly') || 'Mode lecture seule : cliquez sur Corriger les liens pour activer la modification.';
-        var msgEditMode = $statusBar.attr('data-msg-edit') || 'Mode édition activé : cliquez sur une icône de lien pour ajouter ou supprimer immédiatement la liaison.';
+    var ajaxUrl     = $wrapper.attr('data-ajax-url');
+    var ajaxRefsUrl = $wrapper.attr('data-ajax-refs-url');
+    var token       = $wrapper.attr('data-token') || '';
+    var msgAdded    = $wrapper.attr('data-msg-added') || 'Lien ajouté';
+    var msgRemoved  = $wrapper.attr('data-msg-removed') || 'Lien supprimé';
+    var msgError    = $wrapper.attr('data-msg-error') || 'Erreur lors de la mise à jour';
+    var iconLinked  = $('#ac-tpl-icon-linked').html();
+    var iconUnlink  = $('#ac-tpl-icon-unlinked').html();
+    var isUnlocked  = false;
+    var isEditRef   = false;
 
-        if (!unlocked) {
-            $btn.attr('data-unlocked', '1').text(txtLock).removeClass('butAction').addClass('butActionDelete');
-            $('.ac-link-cell').css('cursor', 'pointer');
-            $statusBar.html('<span style="color:#b35900; font-weight:bold;">' + msgEditMode + '</span>');
+    function setBannerWarning(text) {
+        $statusBar.removeClass('opacitymedium').css({
+            'color': '#856404', 'background-color': '#fff3cd', 'border': '1px solid #ffeeba',
+            'padding': '6px 10px', 'border-radius': '4px', 'margin-bottom': '10px'
+        }).text(text);
+    }
+
+    function resetBanner() {
+        $statusBar.addClass('opacitymedium').removeAttr('style').css('margin-bottom', '10px').text($statusBar.attr('data-msg-readonly'));
+    }
+
+    function updateLockState(unlocked) {
+        isUnlocked = unlocked;
+        $btnUnlock.attr('data-unlocked', unlocked ? '1' : '0').text(unlocked ? $btnUnlock.attr('data-label-lock') : $btnUnlock.attr('data-label-unlock'));
+        $('.ac-link-cell').css('cursor', unlocked ? 'pointer' : 'default');
+        if (unlocked) setBannerWarning($statusBar.attr('data-msg-edit'));
+        else if (!isEditRef) resetBanner();
+    }
+
+    function updateRefEditState(editing) {
+        isEditRef = editing;
+        $btnEditRef.attr('data-editing', editing ? '1' : '0').text(editing ? $btnEditRef.attr('data-label-cancel') : $btnEditRef.attr('data-label-edit'));
+        if (editing) {
+            $('.ac-refclient-view').hide();
+            $('.ac-refclient-input').show();
+            $btnSaveRef.show();
+            setBannerWarning($statusBar.attr('data-msg-ref'));
         } else {
-            $btn.attr('data-unlocked', '0').text(txtUnlock).removeClass('butActionDelete').addClass('butAction');
-            $('.ac-link-cell').css('cursor', 'default');
-            $statusBar.text(msgReadOnly);
+            $('.ac-refclient-input').each(function() {
+                $(this).val($(this).attr('data-orig-val') || '');
+            }).hide();
+            $('.ac-refclient-view').show();
+            $btnSaveRef.hide();
+            if (isUnlocked) setBannerWarning($statusBar.attr('data-msg-edit'));
+            else resetBanner();
         }
+    }
+
+    $btnUnlock.on('click', function(e) { e.preventDefault(); updateLockState(!isUnlocked); });
+    $btnEditRef.on('click', function(e) { e.preventDefault(); updateRefEditState(!isEditRef); });
+
+    $btnSaveRef.on('click', function(e) {
+        e.preventDefault();
+        if ($btnSaveRef.data('busy')) return;
+        var payload = [];
+        $('.ac-refclient-input').each(function() {
+            var $inp = $(this);
+            var cur  = $.trim($inp.val());
+            var orig = $.trim($inp.attr('data-orig-val') || '');
+            if (cur !== orig) {
+                payload.push({ doc_type: $inp.attr('data-doc-type'), doc_id: $inp.attr('data-doc-id'), ref_client: cur });
+            }
+        });
+        if (payload.length === 0) { updateRefEditState(false); return; }
+
+        $btnSaveRef.data('busy', true).css('opacity', '0.5');
+        $.ajax({
+            url: ajaxRefsUrl, method: 'POST', dataType: 'json',
+            data: { token: token, refs_json: JSON.stringify(payload) }
+        }).done(function(resp) {
+            if (resp && resp.status === 'ok') {
+                $('.ac-refclient-input').each(function() {
+                    var $inp = $(this);
+                    var val  = $.trim($inp.val());
+                    $inp.attr('data-orig-val', val);
+                    var $view = $inp.siblings('.ac-refclient-view');
+                    if (val !== '') $view.html($inp.attr('data-bold') === '1' ? '<strong>' + $('<div>').text(val).html() + '</strong>' : $('<div>').text(val).html());
+                    else $view.html('<span class="opacitymedium">-</span>');
+                });
+                updateRefEditState(false);
+                if (typeof $.jnotify === 'function') $.jnotify(resp.updated + ' référence(s) client mise(s) à jour.', 'ok');
+            } else {
+                alert((resp && resp.message) ? resp.message : msgError);
+            }
+        }).fail(function() { alert(msgError); })
+          .always(function() { $btnSaveRef.data('busy', false).css('opacity', '1'); });
     });
 
-    $(document).on('click', '.ac-links-matrix .ac-link-cell', function() {
-        var $btn = $('#ac-btn-unlock-links');
-        if ($btn.length === 0 || $btn.attr('data-unlocked') !== '1') {
-            return;
-        }
-
-        var $td = $(this);
-        if ($td.data('busy')) {
-            return;
-        }
-
-        var $wrapper     = $('#ac-links-wrapper');
-        var ajaxUrl      = $wrapper.attr('data-ajax-url');
-        var iconLinked   = $('#ac-tpl-icon-linked').html() || '';
-        var iconUnlinked = $('#ac-tpl-icon-unlinked').html() || '';
-        var msgAdded     = $wrapper.attr('data-msg-added') || 'Lien ajouté avec succès.';
-        var msgRemoved   = $wrapper.attr('data-msg-removed') || 'Lien supprimé avec succès.';
-        var msgError     = $wrapper.attr('data-msg-error') || 'Erreur lors de la modification du lien.';
-
-        var docType  = $td.attr('data-doc-type');
-        var docId    = $td.attr('data-doc-id');
-        var cdeId    = $td.attr('data-cde-id');
-        var nextLink = ($td.attr('data-linked') === '1') ? 0 : 1;
-
-        $td.data('busy', true).css('opacity', '0.4');
-
-        var token = $wrapper.attr('data-token') || '';
-
+    $wrapper.on('click', '.ac-link-cell', function() {
+        if (!isUnlocked) return;
+        var $cell = $(this);
+        if ($cell.data('busy')) return;
+        var nextLink = ($cell.attr('data-linked') === '1') ? 0 : 1;
+        $cell.data('busy', true).css('opacity', '0.4');
         $.ajax({
-            url: ajaxUrl,
-            method: 'POST',
-            dataType: 'json',
-            data: { token: token, doc_type: docType, doc_id: docId, cde_id: cdeId, linked: nextLink }
+            url: ajaxUrl, method: 'POST', dataType: 'json',
+            data: { token: token, doc_type: $cell.attr('data-doc-type'), doc_id: $cell.attr('data-doc-id'), col_type: $cell.attr('data-col-type') || 'commande', cde_id: $cell.attr('data-cde-id'), linked: nextLink }
         }).done(function(resp) {
-            if (resp && resp.success) {
-                $td.attr('data-linked', nextLink ? '1' : '0');
-                $td.css('background-color', nextLink ? '#eaf7ed' : '');
-                $td.html(nextLink ? iconLinked : iconUnlinked);
-                if (typeof $.jnotify === 'function') {
-                    $.jnotify(nextLink ? msgAdded : msgRemoved, 'ok');
-                }
-            } else if (typeof $.jnotify === 'function') {
-                $.jnotify(msgError, 'error');
-            }
-        }).fail(function() {
-            if (typeof $.jnotify === 'function') {
-                $.jnotify(msgError, 'error');
-            }
-        }).always(function() {
-            $td.data('busy', false).css('opacity', '1');
-        });
+            if (resp && resp.status === 'ok') {
+                $cell.attr('data-linked', nextLink ? '1' : '0').html(nextLink ? iconLinked : iconUnlink).css('background-color', nextLink ? '#eaf7ed' : '');
+                if (typeof $.jnotify === 'function') $.jnotify(nextLink ? msgAdded : msgRemoved, 'ok');
+            } else { alert((resp && resp.message) ? resp.message : msgError); }
+        }).fail(function() { alert(msgError); })
+          .always(function() { $cell.data('busy', false).css('opacity', '1'); });
     });
 });

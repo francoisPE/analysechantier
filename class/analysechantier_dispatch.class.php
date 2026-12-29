@@ -344,10 +344,11 @@ class AnalyseChantierDispatch
         $commandes        = array();
         $links_propal_cde = array();
         $links_fac_cde    = array();
+        $links_fac_propal = array();
 
         $proj = new Project($this->db);
         if ($proj->fetch($project_id) <= 0) {
-            return compact('propals_main', 'factures_main', 'other_tiers', 'commandes', 'links_propal_cde', 'links_fac_cde');
+            return compact('propals_main', 'factures_main', 'other_tiers', 'commandes', 'links_propal_cde', 'links_fac_cde', 'links_fac_propal');
         }
         $project_socid = (int) $proj->socid;
         $soc_cache     = array();
@@ -372,7 +373,7 @@ class AnalyseChantierDispatch
             uasort($all_props, static fn(Propal $a, Propal $b): int => strcmp((string) $a->ref, (string) $b->ref));
             foreach ($all_props as $pid => $p) {
                 $p_socid = (int) $p->socid;
-                if ($project_socid > 0 && $p_socid === $project_socid) {
+                if ($this->parent->categorie->isSameTier($p_socid, $project_socid)) {
                     $propals_main[$pid] = $p;
                 } else {
                     $ensureOtherTier($p_socid);
@@ -386,6 +387,7 @@ class AnalyseChantierDispatch
             foreach ($cde_ids as $cid) {
                 $c = new Commande($this->db);
                 if ($c->fetch((int) $cid) > 0) {
+                    $c->array_options['options_marche'] = $this->parent->categorie->getOsMarcheType((int) $c->id);
                     $commandes[(int) $c->id] = $c;
                     $c->fetchObjectLinked();
                     foreach (($c->linkedObjects['propal'] ?? array()) as $lp) { $links_propal_cde[((int) $lp->id).'_'.((int) $c->id)] = true; }
@@ -405,7 +407,11 @@ class AnalyseChantierDispatch
             uasort($all_facs, static fn(Facture $a, Facture $b): int => ($a->date <=> $b->date) ?: strcmp((string) $a->ref, (string) $b->ref));
             foreach ($all_facs as $fid => $f) {
                 $f_socid = (int) $f->socid;
-                if ($project_socid > 0 && $f_socid === $project_socid) {
+                $f->fetchObjectLinked();
+                foreach (($f->linkedObjects['propal'] ?? array()) as $lp_direct) {
+                    $links_fac_propal[$fid.'_'.((int) $lp_direct->id)] = true;
+                }
+                if ($this->parent->categorie->isSameTier($f_socid, $project_socid)) {
                     $factures_main[$fid] = $f;
                 } else {
                     $ensureOtherTier($f_socid);
@@ -415,7 +421,7 @@ class AnalyseChantierDispatch
         }
 
         uasort($other_tiers, static fn(array $a, array $b): int => strcmp($a['name'], $b['name']));
-        return compact('propals_main', 'factures_main', 'other_tiers', 'commandes', 'links_propal_cde', 'links_fac_cde');
+        return compact('propals_main', 'factures_main', 'other_tiers', 'commandes', 'links_propal_cde', 'links_fac_cde', 'links_fac_propal');
     }
 
     public function toggleDocumentLink(string $doc_type, int $doc_id, int $cde_id, bool $should_link): bool

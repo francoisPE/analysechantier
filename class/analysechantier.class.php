@@ -325,4 +325,13 @@ class AnalyseChantier
     public function getFafLinesByProject(int $project_id): array { return $this->dispatch->getFafLinesByProject($project_id); }
     public function getOrphanLines(int $project_id = 0): array { return $this->dispatch->getOrphanLines($project_id); }
     public function saveExtrafieldLinks(string $table_base, array $links, bool $allow_project_level = true): int { return $this->dispatch->saveExtrafieldLinks($table_base, $links, $allow_project_level); }
+    public function isSameTier(int $doc_socid, int $project_socid): bool
+    {
+        return $this->categorie->isSameTier($doc_socid, $project_socid);
+    }
+
+    public function getOsMarcheType(int $commande_id): string
+    {
+        return $this->categorie->getOsMarcheType($commande_id);
+    }
 }

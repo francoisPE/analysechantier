@@ -501,4 +501,88 @@ class AnalyseChantierCategorie
         }
         return $this->finalizeGrouped($grouped, false);
     }
+    /**
+     * Détermine si un document appartient au même tiers que le projet.
+     */
+    public function isSameTier(int $doc_socid, int $project_socid): bool
+    {
+        return ($project_socid > 0 && $doc_socid > 0 && $doc_socid === $project_socid);
+    }
+
+    /**
+     * Détermine la propriété "marche" d'un OS (commande client) :
+     * - 'osevolution' : contient au moins une ligne sur Pénalité, CIE, Révision ou RG
+     * - 'osmarche'    : rattaché à la première facture de situation
+     * - 'osavenant'   : autre OS de travaux
+     */
+    public function getOsMarcheType(int $commande_id): string
+    {
+        global $conf;
+        if ($commande_id <= 0) {
+            return 'osavenant';
+        }
+        $ent = (int) $conf->entity;
+
+        $conf_keys = array(
+            'ANALYSECHANTIER_COMPTES_PENALITE' => '70473%',
+            'ANALYSECHANTIER_COMPTES_CIE'      => '70471%',
+            'ANALYSECHANTIER_COMPTES_REVISION' => '70472%',
+            'ANALYSECHANTIER_COMPTES_RG'       => '4117%',
+        );
+        $patterns = array();
+        foreach ($conf_keys as $k => $default_val) {
+            foreach (explode(',', getDolGlobalString($k, $default_val)) as $part) {
+                $p = trim($part);
+                if ($p !== '') {
+                    $patterns[] = $p;
+                }
+            }
+        }
+
+        $def_prod = getDolGlobalString('ACCOUNTING_PRODUCT_SOLD_ACCOUNT');
+        $def_serv = getDolGlobalString('ACCOUNTING_SERVICE_SOLD_ACCOUNT');
+
+        $sql  = "SELECT cd.product_type, aa_l.account_number AS line_acc, aa_p.account_number AS prod_acc ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."commandedet cd ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product p ON p.rowid = cd.fk_product ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."accounting_account aa_l ON aa_l.rowid = cd.fk_code_ventilation ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."accounting_account aa_p ON aa_p.rowid = p.accountancy_code_sell ";
+        $sql .= "WHERE cd.fk_commande = ".$commande_id." AND cd.product_type IN (0, 1)";
+
+        $res = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $acc = trim((string) ($obj->line_acc ?? ''));
+                if ($acc === '') $acc = trim((string) ($obj->prod_acc ?? ''));
+                if ($acc === '') $acc = ((int) $obj->product_type === 1) ? $def_serv : $def_prod;
+                if ($acc !== '') {
+                    foreach ($patterns as $pat) {
+                        $regex = '/^'.str_replace('%', '.*', preg_quote($pat, '/')).'$/i';
+                        if (preg_match($regex, $acc)) {
+                            return 'osevolution';
+                        }
+                    }
+                }
+            }
+        }
+
+        $sql_fac  = "SELECT f.rowid, f.situation_counter, f.fk_prev_id ";
+        $sql_fac .= "FROM ".MAIN_DB_PREFIX."element_element ee ";
+        $sql_fac .= "INNER JOIN ".MAIN_DB_PREFIX."facture f ON (";
+        $sql_fac .= "  (ee.sourcetype = 'commande' AND ee.fk_source = ".$commande_id." AND ee.targettype = 'facture' AND ee.fk_target = f.rowid) ";
+        $sql_fac .= "  OR (ee.sourcetype = 'facture' AND ee.fk_source = f.rowid AND ee.targettype = 'commande' AND ee.fk_target = ".$commande_id.")";
+        $sql_fac .= ") WHERE f.type = 5 AND f.fk_statut > 0 AND f.entity = ".$ent;
+
+        $res_fac = $this->db->query($sql_fac);
+        if ($res_fac) {
+            while ($fac = $this->db->fetch_object($res_fac)) {
+                if ((int) $fac->situation_counter === 1 || (int) $fac->fk_prev_id === 0) {
+                    return 'osmarche';
+                }
+            }
+        }
+
+        return 'osavenant';
+    }
+
 }
