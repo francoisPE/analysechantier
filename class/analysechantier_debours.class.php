@@ -123,6 +123,7 @@ class AnalyseChantierDebours extends CommonObject
         if ($proj->fetch($project_id) <= 0) {
             return array('by_task' => $by_task, 'catalog' => $catalog);
         }
+        $proj_socid = (int) $proj->socid;
 
         $propal_ids = $proj->get_Element_List('propal', 'propal');
         if (!is_array($propal_ids)) {
@@ -132,6 +133,9 @@ class AnalyseChantierDebours extends CommonObject
         foreach ($propal_ids as $pid_prop) {
             $propal = new Propal($this->db);
             if ($propal->fetch((int) $pid_prop) <= 0) {
+                continue;
+            }
+            if ($proj_socid > 0 && (int) $propal->socid !== $proj_socid) {
                 continue;
             }
             if (!in_array((int) $propal->statut, array(Propal::STATUS_SIGNED, Propal::STATUS_BILLED), true)) {

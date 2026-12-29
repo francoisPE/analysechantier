@@ -105,7 +105,9 @@ class AnalyseChantierControle
     {
         $cand = $this->getCandidateProjects($pid, '');
         if (empty($cand['projects'])) { return null; }
-        $info = $cand['projects'][0];
+        $info   = $cand['projects'][0];
+        $mv     = $info['mv'] ?? array();
+        $totals = $mv['totals'] ?? array();
         return array(
             'id'                    => $pid,
             'ref'                   => $info['ref'],
@@ -114,11 +116,13 @@ class AnalyseChantierControle
             'status_label'          => $info['st']['label'],
             'status_badge'          => $info['st']['badge'],
             'progress_pct'          => $info['st']['pct'],
-            'market_lots'           => $info['mv']['lots'] ?? array(),
-            'market_devis_ht'       => $info['mv']['totals']['devis_ht'] ?? 0.0,
-            'market_os_ht'          => $info['mv']['totals']['os_ht'] ?? 0.0,
-            'market_fac_ht'         => $info['mv']['totals']['fac_ht'] ?? 0.0,
-            'market_cotraitance_ht' => $info['mv']['totals']['cotraitance_ht'] ?? 0.0,
+            'market_mode'           => $mv['mode'] ?? 'os',
+            'market_lots'           => $mv['lots'] ?? array(),
+            'market_totals'         => $totals,
+            'market_devis_ht'       => $totals['devis_ht'] ?? 0.0,
+            'market_os_ht'          => $totals['os_ht'] ?? 0.0,
+            'market_fac_ht'         => $totals['fac_ht'] ?? 0.0,
+            'market_cotraitance_ht' => $totals['cotraitance_ht'] ?? 0.0,
         );
     }
 

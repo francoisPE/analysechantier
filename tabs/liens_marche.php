@@ -165,26 +165,6 @@ $renderDocRow = static function (object $doc, string $doc_type, array $cols, str
     return $out;
 };
 
-    $rc   = (string) ($doc->ref_client ?? '');
-    $out  = '<tr class="oddeven">';
-    $out .= '<td><a href="'.$url.'" target="_blank"><strong>'.dol_escape_htmltag($doc->ref).'</strong></a>'.$badge.'<br><span class="small opacitymedium">'.price($doc->total_ht).' € HT</span></td>';
-    $out .= '<td>';
-    $out .= '<span class="ac-refclient-view">'.($rc !== '' ? dol_escape_htmltag($rc) : '<span class="opacitymedium">-</span>').'</span>';
-    $out .= '<input type="text" class="flat small ac-refclient-input" data-doc-type="'.$doc_type.'" data-doc-id="'.$doc->id.'" data-orig-val="'.dol_escape_htmltag($rc).'" data-bold="0" value="'.dol_escape_htmltag($rc).'" placeholder="Réf. client" style="display:none; width:100px;">';
-    $out .= '</td>';
-    $out .= '<td>'.$doc->getLibStatut(2).'</td>';
-
-    foreach ($cols as $col) {
-        $is_linked = !empty($links_map[$doc->id.'_'.$col->id]);
-        $bg_style  = $is_linked ? 'background-color:#eaf7ed;' : '';
-        $out .= '<td class="center ac-link-cell" data-doc-type="'.$doc_type.'" data-doc-id="'.$doc->id.'" data-col-type="'.$col_type.'" data-cde-id="'.$col->id.'" data-linked="'.($is_linked ? '1' : '0').'" style="border-left:1px solid #ddd; '.$bg_style.'">';
-        $out .= $is_linked ? $icon_linked : $icon_unlinked;
-        $out .= '</td>';
-    }
-    $out .= '</tr>';
-    return $out;
-};
-
 llxHeader('', $langs->trans("LiensDevisOsFac").' - '.$project->ref);
 
 $head = project_prepare_head($project);

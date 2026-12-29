@@ -46,6 +46,13 @@ if ($action === 'update') {
     }
 }
 
+if ($action === 'rebuild_cache_triggers') {
+    require_once dol_buildpath('/analysechantier/core/modules/modAnalyseChantier.class.php', 0);
+    $mod = new modAnalyseChantier($db);
+    $mod->installCacheAndTriggers();
+    setEventMessages("Cache SQL, index et triggers MariaDB régénérés avec succès.", null, 'mesgs');
+}
+
 llxHeader('', $langs->trans("AnalyseChantierSetup"));
 
 $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?restore_lastsearch_values=1">'.$langs->trans("BackToModuleList").'</a>';
@@ -108,6 +115,17 @@ print '</table>';
 
 print '<div class="center"><br><input type="submit" class="button" value="'.$langs->trans("Save").'"></div>';
 print '</form>';
+
+print '<br><table class="noborder centpercent">';
+print '<tr class="liste_titre">';
+print '<td>Maintenance base de données (Cache SQL & Triggers)</td>';
+print '<td class="right">Action</td>';
+print '</tr>';
+print '<tr class="oddeven">';
+print '<td class="opacitymedium">Reconstruit les tables matérialisées <code>llx_an_cache_*</code>, leurs index et réinstalle les 24 triggers MariaDB.</td>';
+print '<td class="right"><a class="butAction" href="'.$_SERVER["PHP_SELF"].'?action=rebuild_cache_triggers&token='.newToken().'">Régénérer cache & triggers</a></td>';
+print '</tr>';
+print '</table>';
 
 print dol_get_fiche_end();
 llxFooter();

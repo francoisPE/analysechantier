@@ -234,16 +234,18 @@ class AnalyseChantierDispatch
         }
 
         $ent  = (int) $conf->entity;
-        $sql  = "SELECT f.rowid AS faf_id, f.ref AS faf_ref, f.ref_supplier AS faf_ref_supplier, f.datef, f.fk_statut, ";
+        $sql  = "SELECT DISTINCT f.rowid AS faf_id, f.ref AS faf_ref, f.ref_supplier AS faf_ref_supplier, f.datef, f.fk_statut, ";
         $sql .= "s.nom AS soc_name, fd.rowid AS fafdet_id, fd.description, fd.qty, fd.pu_ht AS subprice, fd.total_ht, ";
         $sql .= "fd.fk_product, fd.fk_code_ventilation, fd.product_type, fd.fk_remise_except, ";
         $sql .= "pr.ref AS prod_ref, COALESCE(fde.linktask, 0) AS raw_linktask ";
         $sql .= "FROM ".MAIN_DB_PREFIX."facture_fourn f ";
         $sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det fd ON fd.fk_facture_fourn = f.rowid ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."an_cdefaf cf ON cf.faf = f.rowid ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."societe s ON s.rowid = f.fk_soc ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product pr ON pr.rowid = fd.fk_product ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn_det_extrafields fde ON fde.fk_object = fd.rowid ";
-        $sql .= "WHERE f.fk_projet = ".$project_id." AND f.entity = ".$ent." AND f.type != 3 ";
+        $sql .= "WHERE COALESCE(f.fk_projet, cde.fk_projet, 0) = ".$project_id." AND f.entity = ".$ent." AND f.type != 3 ";
         $sql .= "ORDER BY f.datef DESC, f.ref DESC, fd.rang ASC, fd.rowid ASC";
 
         $res = $this->db->query($sql);
@@ -270,7 +272,7 @@ class AnalyseChantierDispatch
         $faf = array();
 
         $sql_fac  = "SELECT fac, fac_ref, datef, mois, facdet, description, qty, total_ht, account_number, projet, projet_ref, projet_titre ";
-        $sql_fac .= "FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent;
+        $sql_fac .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent;
         if ($project_id > 0) { $sql_fac .= " AND projet = ".$project_id; }
         $sql_fac .= " ORDER BY datef DESC, fac_ref DESC, facdet ASC";
         $res_fac = $this->db->query($sql_fac);
@@ -284,7 +286,7 @@ class AnalyseChantierDispatch
         }
 
         $sql_faf  = "SELECT faf, faf_ref, faf_ref_supplier, fourn_nom, datef, mois, fafdet, description, qty, total_ht, account_number, projet, projet_ref, projet_titre ";
-        $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent;
+        $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent;
         if ($project_id > 0) { $sql_faf .= " AND projet = ".$project_id; }
         $sql_faf .= " ORDER BY datef DESC, faf_ref DESC, fafdet ASC";
         $res_faf = $this->db->query($sql_faf);
@@ -299,6 +301,7 @@ class AnalyseChantierDispatch
 
         return array('fac' => $fac, 'faf' => $faf);
     }
+
     public function saveExtrafieldLinks(string $table_base, array $links, bool $allow_project_level = true): int
     {
         if (!in_array($table_base, array('propaldet', 'facturedet', 'facture_fourn_det'), true)) {
