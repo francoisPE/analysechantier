@@ -277,38 +277,49 @@ class AnalyseChantier
             return '<div class="opacitymedium small" style="margin-bottom:6px;">'.$langs->trans('MarketNoLot').'</div>';
         }
 
-        $grand_tot = (float) ($totals['grand_total_ht'] ?? 0.0);
-        $cot_ded   = (float) ($totals['cotraitance_ht'] ?? 0.0);
+        $grand_tot  = (float) ($totals['grand_total_ht'] ?? 0.0);
+        $devis_tot  = (float) ($totals['devis_ht'] ?? 0.0);
+        $fac_tot    = (float) ($totals['fac_ht'] ?? 0.0);
+        $ec_os_fac  = (float) ($totals['ecart_os_fac'] ?? 0.0);
+        $ec_dev_os  = (float) ($totals['ecart_devis_os'] ?? 0.0);
 
         $html  = '<div class="div-table-responsive-no-min" style="margin-bottom:8px;">';
         $html .= '<table class="noborder centpercent" style="font-size:12px;">';
         $html .= '<tr class="liste_titre">';
         $html .= '<th>'.$langs->trans('MarketLotCycle').'</th>';
         $html .= '<th>'.$langs->trans('MarketQuotesDetail').'</th>';
-        $html .= '<th>'.$langs->trans('MarketOrdersDetail').'</th>';
+        $html .= '<th>'.$langs->trans('MarketOrdersDetail').' (Marché + Avenants)</th>';
         $html .= '<th>'.$langs->trans('MarketInvoicesDetail').'</th>';
+        $html .= '<th class="right">Contrôle OS / FAC 100%</th>';
         $html .= '<th class="right">'.$langs->trans('MarketGrandTotal').'</th>';
         $html .= '</tr>';
 
         foreach ($lots as $lot) {
+            $ec_lot = (float) ($lot['ecart_ht'] ?? 0.0);
+            $badge_lot = !empty($lot['is_ok'])
+                ? '<span class="badge badge-status4">OK</span>'
+                : '<span class="badge badge-status8">Écart '.price($ec_lot).' €</span>';
+
             $html .= '<tr class="oddeven">';
             $html .= '<td><strong>'.dol_escape_htmltag((string) $lot['cycle_ref']).'</strong></td>';
-            $html .= '<td>'.dol_escape_htmltag((string) ($lot['devis_refs'] ?: '-')).' ('.price((float) $lot['devis_ht']).' €)</td>';
-            $html .= '<td>'.dol_escape_htmltag((string) ($lot['os_refs'] ?: '-')).' ('.price((float) $lot['os_ht']).' €)</td>';
+            $html .= '<td>'.dol_escape_htmltag((string) ($lot['devis_refs'] ?: '-')).'</td>';
+            $html .= '<td>'.dol_escape_htmltag((string) ($lot['os_refs'] ?: '-')).' (<strong>'.price((float) $lot['os_ht']).' €</strong>)</td>';
             $html .= '<td>'.dol_escape_htmltag((string) ($lot['fac_refs'] ?: '-')).' ('.price((float) $lot['fac_ht']).' €)</td>';
+            $html .= '<td class="right">'.$badge_lot.'</td>';
             $html .= '<td class="right"><strong>'.price((float) $lot['retained']).' €</strong></td>';
             $html .= '</tr>';
         }
 
-        if (abs($cot_ded) >= 0.005) {
-            $html .= '<tr class="oddeven">';
-            $html .= '<td colspan="4" class="right">'.$langs->trans('MarketCotraitanceDed').'</td>';
-            $html .= '<td class="right" style="color:#b35900;">-'.price($cot_ded).' €</td>';
-            $html .= '</tr>';
-        }
+        $badge_dev = (abs($ec_dev_os) < 0.01)
+            ? '<span class="badge badge-status4">Devis = OS ('.price($devis_tot).' €)</span>'
+            : '<span class="badge badge-status8">Écart Devis/OS : '.price($ec_dev_os).' € (Devis : '.price($devis_tot).' €)</span>';
+        $badge_fac = (abs($ec_os_fac) < 0.01)
+            ? '<span class="badge badge-status4">FAC 100% = OS</span>'
+            : '<span class="badge badge-status8">Écart OS/FAC : '.price($ec_os_fac).' € (FAC : '.price($fac_tot).' €)</span>';
 
         $html .= '<tr class="liste_total">';
-        $html .= '<td colspan="4" class="right"><strong>'.$langs->trans('MarketGrandTotal').'</strong></td>';
+        $html .= '<td colspan="4"><strong>Vérification globale :</strong> '.$badge_dev.' &nbsp; '.$badge_fac.'</td>';
+        $html .= '<td class="right"><strong>'.$langs->trans('MarketGrandTotal').'</strong></td>';
         $html .= '<td class="right"><strong>'.price($grand_tot).' €</strong></td>';
         $html .= '</tr>';
         $html .= '</table></div>';

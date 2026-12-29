@@ -395,8 +395,49 @@ class AnalyseChantierDispatch
                 }
             }
         }
-        uasort($commandes, static fn(Commande $a, Commande $b): int => strcmp((string) $a->ref, (string) $b->ref));
+        uasort($commandes, static fn(Commande $a, Commande $b): int => ($a->date_commande <=> $b->date_commande) ?: strcmp((string) $a->ref, (string) $b->ref));
         $this->parent->categorie->resolveProjectOsLots($commandes);
+
+        // Déterminer la date de référence de chaque lot pour ordonner Marché 1, Marché 2, etc.
+        $lot_first_date = array();
+        foreach ($commandes as $c) {
+            $lot = trim((string) ($c->array_options['options_lot'] ?? ''));
+            if ($lot === '') {
+                continue;
+            }
+            $ts = (int) ($c->date_commande ?? 0);
+            $is_m = ((string) ($c->array_options['options_marche'] ?? '') === 'osmarche');
+            if (!isset($lot_first_date[$lot]) || ($is_m && !$lot_first_date[$lot]['has_marche']) || ($is_m === $lot_first_date[$lot]['has_marche'] && $ts < $lot_first_date[$lot]['ts'])) {
+                $lot_first_date[$lot] = array('ts' => $ts, 'has_marche' => $is_m);
+            }
+        }
+
+        $type_rank = array('osmarche' => 1, 'osavenant' => 2, 'osevolution' => 3);
+
+        uasort($commandes, static function (Commande $a, Commande $b) use ($lot_first_date, $type_rank): int {
+            $lot_a = trim((string) ($a->array_options['options_lot'] ?? ''));
+            $lot_b = trim((string) ($b->array_options['options_lot'] ?? ''));
+
+            // 1. Les OS sans marché identifié passent tout à la fin
+            if ($lot_a === '' && $lot_b !== '') return 1;
+            if ($lot_a !== '' && $lot_b === '') return -1;
+
+            // 2. Entre deux lots différents : ordre chronologique du marché
+            if ($lot_a !== $lot_b) {
+                $ts_a = $lot_first_date[$lot_a]['ts'] ?? 0;
+                $ts_b = $lot_first_date[$lot_b]['ts'] ?? 0;
+                if ($ts_a !== $ts_b) return $ts_a <=> $ts_b;
+                return strcmp($lot_a, $lot_b);
+            }
+
+            // 3. Au sein d'un même lot : osmarche -> osavenant -> osevolution
+            $rank_a = $type_rank[(string) ($a->array_options['options_marche'] ?? '')] ?? 9;
+            $rank_b = $type_rank[(string) ($b->array_options['options_marche'] ?? '')] ?? 9;
+            if ($rank_a !== $rank_b) return $rank_a <=> $rank_b;
+
+            // 4. À type identique (ou sans marché) : ordre chronologique
+            return ((int) ($a->date_commande ?? 0) <=> (int) ($b->date_commande ?? 0)) ?: strcmp((string) $a->ref, (string) $b->ref);
+        });
 
         $fac_ids = $proj->get_element_list('facture', 'facture');
         if (is_array($fac_ids)) {

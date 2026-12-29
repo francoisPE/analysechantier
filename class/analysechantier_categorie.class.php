@@ -586,25 +586,26 @@ class AnalyseChantierCategorie
     }
     /**
      * Calcule la propriété "lot" de chaque OS d'un projet via les objets liés natifs Dolibarr :
-     * - Chaque cycle de situation (situation_cycle_ref) définit un lot.
-     * - Si l'osmarche rattaché à ce cycle possède une ref_client, le lot prend ce nom.
-     * - Sinon, il est nommé 'sansnom1', 'sansnom2', etc.
-     * - Tous les OS rattachés aux factures de ce cycle reçoivent le nom du lot dans $cde->array_options['options_lot'].
+     * - Chaque cycle de situation (situation_cycle_ref) est nommé uniquement par l'osmarche
+     *   rattaché à la première facture de situation de ce cycle (ref_client ou 'sansnom1', 'sansnom2'...).
+     * - Les osavenant et osevolution héritent uniquement du nom du lot de leur cycle (jamais de leur propre ref_client).
      *
-     * @param Commande[] $commandes Liste des commandes du projet (triées par ref/date)
+     * @param Commande[] $commandes Liste des commandes du projet
      */
     public function resolveProjectOsLots(array $commandes): void
     {
         require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
 
-        // 1. Repérer pour chaque OS ses cycles de situation liés et identifier l'osmarche de chaque cycle
         $cycles_lot_name = array();
         $os_cycles       = array();
+        $os_marche_cycle = array();
         $unnamed_counter = 1;
 
-        // Premier passage : collecter tous les cycles de situation liés à chaque OS
+        // 1. Collecter les cycles de situation liés à chaque OS, et repérer pour chaque osmarche
+        //    le cycle dont il est rattaché à la PREMIÈRE facture de situation
         foreach ($commandes as $cde) {
-            $cid = (int) $cde->id;
+            $cid         = (int) $cde->id;
+            $marche_type = (string) ($cde->array_options['options_marche'] ?? '');
             $os_cycles[$cid] = array();
             $cde->fetchObjectLinked();
 
@@ -617,43 +618,101 @@ class AnalyseChantierCategorie
                     $cycle = 'CYCLE_FAC_'.$fac->id;
                 }
                 $os_cycles[$cid][$cycle] = $cycle;
-            }
-        }
 
-        // Deuxième passage : nommer chaque cycle à partir de son osmarche (ref_client ou sansnom1, sansnom2...)
-        foreach ($commandes as $cde) {
-            $cid         = (int) $cde->id;
-            $marche_type = (string) ($cde->array_options['options_marche'] ?? '');
-            if ($marche_type !== 'osmarche') {
-                continue;
-            }
-            foreach ($os_cycles[$cid] as $cycle) {
-                if (!isset($cycles_lot_name[$cycle])) {
-                    $rc = trim((string) ($cde->ref_client ?? ''));
-                    if ($rc !== '') {
-                        $cycles_lot_name[$cycle] = $rc;
-                    } else {
-                        $cycles_lot_name[$cycle] = 'sansnom'.$unnamed_counter;
-                        $unnamed_counter++;
+                // Si cet OS est un osmarche et que cette facture est la 1ère situation du cycle
+                if ($marche_type === 'osmarche' && empty($fac->fk_prev_id) && (int) $fac->situation_counter <= 1) {
+                    if (!isset($os_marche_cycle[$cid])) {
+                        $os_marche_cycle[$cid] = $cycle;
+                    }
+                    if (!isset($cycles_lot_name[$cycle])) {
+                        $rc = trim((string) ($cde->ref_client ?? ''));
+                        $cycles_lot_name[$cycle] = ($rc !== '') ? $rc : 'sansnom'.($unnamed_counter++);
                     }
                 }
             }
         }
 
-        // Troisième passage : attribuer le nom du lot à chaque OS (osmarche, osavenant, osevolution) du cycle
+        // 2. Attribuer le lot à chaque OS :
+        // - osmarche : uniquement le lot de sa 1ère facture de situation
+        // - osavenant / osevolution : uniquement le lot nommé par l'osmarche du cycle (jamais sa propre ref_client)
         foreach ($commandes as $cde) {
-            $cid   = (int) $cde->id;
+            $cid         = (int) $cde->id;
+            $marche_type = (string) ($cde->array_options['options_marche'] ?? '');
+
+            if ($marche_type === 'osmarche') {
+                $own_cycle = $os_marche_cycle[$cid] ?? '';
+                $cde->array_options['options_lot'] = ($own_cycle !== '' && isset($cycles_lot_name[$own_cycle])) ? $cycles_lot_name[$own_cycle] : '';
+                continue;
+            }
+
             $names = array();
             foreach ($os_cycles[$cid] as $cycle) {
-                if (!isset($cycles_lot_name[$cycle])) {
-                    // Cycle sans osmarche explicite : fallback sur la ref_client de cet OS ou sansnomN
-                    $rc = trim((string) ($cde->ref_client ?? ''));
-                    $cycles_lot_name[$cycle] = ($rc !== '') ? $rc : 'sansnom'.($unnamed_counter++);
+                if (isset($cycles_lot_name[$cycle])) {
+                    $names[$cycles_lot_name[$cycle]] = $cycles_lot_name[$cycle];
                 }
-                $names[$cycles_lot_name[$cycle]] = $cycles_lot_name[$cycle];
             }
             $cde->array_options['options_lot'] = !empty($names) ? implode(', ', $names) : '';
         }
     }
+    /**
+     * Vérifie si un compte comptable appartient aux comptes exclus du marché travaux
+     * (Pénalité, CIE, Révision, Retenue de garantie).
+     */
+    public function isExcludedFromMarketAccount(string $account_number): bool
+    {
+        $acc = trim($account_number);
+        if ($acc === '') {
+            return false;
+        }
+        $conf_keys = array(
+            'ANALYSECHANTIER_COMPTES_PENALITE' => '70473%',
+            'ANALYSECHANTIER_COMPTES_CIE'      => '70471%',
+            'ANALYSECHANTIER_COMPTES_REVISION' => '70472%',
+            'ANALYSECHANTIER_COMPTES_RG'       => '4117%',
+        );
+        foreach ($conf_keys as $k => $default_val) {
+            if ($this->parent->matchAccountPattern($acc, getDolGlobalString($k, $default_val))) {
+                return true;
+            }
+        }
+        return false;
+    }
 
+    /**
+     * Calcule le montant HT travaux d'un document natif Dolibarr (Commande, Propal ou Facture)
+     * en excluant les lignes Pénalité, CIE, Révision et RG.
+     * Pour une facture de situation (type = 5), calcule le cumul à 100 % : qty * subprice * (1 - remise%).
+     */
+    public function calcDocumentNetMarketHT(object $doc, bool $force_situation_full = false): float
+    {
+        if (empty($doc->lines) && method_exists($doc, 'fetch_lines')) {
+            $doc->fetch_lines();
+        }
+        $total = 0.0;
+        $is_sit = ($force_situation_full || ($doc instanceof Facture && (int) $doc->type === Facture::TYPE_SITUATION));
+
+        foreach (($doc->lines ?? array()) as $line) {
+            if (!in_array((int) $line->product_type, array(0, 1), true)) {
+                continue;
+            }
+            if (!empty($line->fk_remise_except) && (int) $line->fk_remise_except > 0) {
+                continue;
+            }
+            $acc = $this->parent->resolveLineAccountNumber($line, 'sell');
+            if ($this->isExcludedFromMarketAccount($acc)) {
+                continue;
+            }
+
+            if ($is_sit) {
+                $total += ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
+            } else {
+                $raw = (float) $line->total_ht;
+                if ($doc instanceof Facture && (int) $doc->type === Facture::TYPE_CREDIT_NOTE && $raw > 0.0) {
+                    $raw = -$raw;
+                }
+                $total += $raw;
+            }
+        }
+        return round($total, 2);
+    }
 }

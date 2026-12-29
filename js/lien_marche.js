@@ -29,6 +29,10 @@ jQuery(document).ready(function($) {
     }
 
     function updateLockState(unlocked) {
+        if (!unlocked && isUnlocked) {
+            window.location.reload();
+            return;
+        }
         isUnlocked = unlocked;
         $btnUnlock.attr('data-unlocked', unlocked ? '1' : '0').text(unlocked ? $btnUnlock.attr('data-label-lock') : $btnUnlock.attr('data-label-unlock'));
         $('.ac-link-cell').css('cursor', unlocked ? 'pointer' : 'default');
