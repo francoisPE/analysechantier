@@ -40,7 +40,7 @@ if ($id > 0 || !empty($ref)) {
 $form         = new Form($db);
 $analyse      = new AnalyseChantier($db);
 $cout_horaire = $analyse->getCoutHoraireMoyen();
-$heure_jour   = $analyse->getHeureJour();
+$heure_jour   = $analyse->getHeuresParJour();
 
 if ($action === 'save_all' && $can_write) {
     $msg_parts = array();
@@ -89,11 +89,14 @@ print '<div class="fichecenter"><div class="underbanner clearboth"></div></div><
 $status_key_map = array('Non démarré' => 'StatusNotStarted', 'En cours' => 'StatusInProgress', 'FAE' => 'StatusFAE', 'Terminé' => 'StatusCompleted');
 $raw_st         = $status_info['label'] ?? 'Non démarré';
 $st_trans       = isset($status_key_map[$raw_st]) ? $langs->trans($status_key_map[$raw_st]) : $raw_st;
+$market_mode    = (string) ($market_values['mode'] ?? 'os');
+$mode_badge     = ($market_mode === 'devis_seul')
+    ? '<span class="badge badge-status1 marginleftonly">Base : Devis signés/facturés (sans OS)</span>'
+    : '<span class="badge badge-status4 marginleftonly">Base : Marché OS + Avenants</span>';
 
-print '<div style="margin-bottom:6px;"><strong>'.$langs->trans('GlobalProgressState').' :</strong> <span class="badge '.dol_escape_htmltag($status_info['badge']).'">'.dol_escape_htmltag($st_trans).' ('.price($status_info['pct']).' %)</span></div>';
+print '<div style="margin-bottom:6px;"><strong>'.$langs->trans('GlobalProgressState').' :</strong> <span class="badge '.dol_escape_htmltag($status_info['badge']).'">'.dol_escape_htmltag($st_trans).' ('.price($status_info['pct']).' %)</span>'.$mode_badge.'</div>';
 print $analyse->renderMarketLotsHeader($market_values['lots'] ?? array(), $market_values['totals'] ?? array());
 print load_fiche_titre($langs->trans('ChantierRecapTitle'), '', 'supplier_invoice');
-
 // Filtres période
 print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?id='.$id.'">';
 print '<div class="fichecenter">';
@@ -183,10 +186,10 @@ if (empty($catalog[0])) {
         print '<td class="right opacitymedium">'.price($r['brouillon']).' €</td>';
         print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($r['cumul_total']).' €</strong></td>';
         foreach ($months as $idx => $ym) {
-            $mval    = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
-            $cls     = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
-            $has_val = (abs((float) $mval) >= 0.001);
-            $stl     = ($idx > 0 ? 'display:none;' : '').($has_val ? 'cursor:help;' : '');
+            $mval     = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
+            $cls      = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
+            $has_val  = (abs((float) $mval) >= 0.001);
+            $stl      = ($idx > 0 ? 'display:none;' : '').($has_val ? 'cursor:help;' : '');
             $tt_attrs = $has_val ? ' data-tt-type="'.dol_escape_htmltag($is_cie ? 'cie' : 'disp_faf_prod_'.$pkey).'" data-tt-title="'.dol_escape_htmltag($is_cie ? 'CIE' : 'FAF : '.$plabel).'" data-tt-projet="'.((int) $id).'" data-tt-mois="'.dol_escape_htmltag($ym).'"' : '';
             print '<td class="'.$cls.'"'.($stl !== '' ? ' style="'.$stl.'"' : '').$tt_attrs.'>'.price($mval).' €</td>';
         }
@@ -195,10 +198,7 @@ if (empty($catalog[0])) {
     }
 }
 print '<tr><td colspan="'.$colspan.'" style="height:10px; background-color:#fff; border:none;"></td></tr>';
-
-// =========================================================================
-// BLOC 2 : LISTE DEVIS NON AFFECTÉS (Classée par tiers : Tiers projet puis Autres tiers)
-// =========================================================================
+// BLOC 2 : LISTE DEVIS NON AFFECTÉS
 $nb_unassigned = count($devis_unassigned);
 print '<tr class="liste_titre" style="background-color:#fdf2e9;"><td colspan="'.$colspan.'">';
 if ($nb_unassigned > 0) {
@@ -223,11 +223,8 @@ if ($nb_unassigned > 0) {
         $unassigned_by_soc[$sid]['lines'][] = $dl;
     }
 
-    // Tri : Tiers du projet en premier, puis ordre alphabétique des autres tiers
     uasort($unassigned_by_soc, static function (array $a, array $b): int {
-        if ($a['is_main'] !== $b['is_main']) {
-            return $a['is_main'] ? -1 : 1;
-        }
+        if ($a['is_main'] !== $b['is_main']) { return $a['is_main'] ? -1 : 1; }
         return strcmp($a['name'], $b['name']);
     });
 
@@ -252,11 +249,8 @@ if ($nb_unassigned > 0) {
             print '<td style="padding-left:25px;">'.$dev_link.' : '.$desc.'</td>';
             print '<td class="right">'.$dl->qty.'</td><td class="right">'.price($dl->subprice).' €</td><td class="right"><strong>'.price($dl->total_ht).' €</strong></td>';
             print '<td colspan="'.($colspan - 4).'">';
-            if ($can_write) {
-                print $form->selectarray('linktask['.$dl->propaldet_id.']', $tasks_options, 0, 0, 0, 0, '', 0, 0, 0, '', 'minwidth250 maxwidth400');
-            } else {
-                print '<span class="opacitymedium">'.$langs->trans('None').'</span>';
-            }
+            if ($can_write) { print $form->selectarray('linktask['.$dl->propaldet_id.']', $tasks_options, 0, 0, 0, 0, '', 0, 0, 0, '', 'minwidth250 maxwidth400'); }
+            else { print '<span class="opacitymedium">'.$langs->trans('None').'</span>'; }
             print '</td></tr>';
         }
     }
@@ -316,10 +310,10 @@ foreach ($tasks_list as $tid => $tlabel) {
             print '<td class="right opacitymedium">'.price($r['brouillon']).' €</td>';
             print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($r['cumul_total']).' €</strong></td>';
             foreach ($months as $idx => $ym) {
-                $mval    = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
-                $cls     = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
-                $has_val = (abs((float) $mval) >= 0.001);
-                $stl     = ($idx > 0 ? 'display:none;' : '').($has_val ? 'cursor:help;' : '');
+                $mval     = isset($r['months'][$ym]) ? $r['months'][$ym] : 0;
+                $cls      = ($idx === 0) ? 'right' : 'right ac-col-prev-month';
+                $has_val  = (abs((float) $mval) >= 0.001);
+                $stl      = ($idx > 0 ? 'display:none;' : '').($has_val ? 'cursor:help;' : '');
                 $tt_attrs = $has_val ? ' data-tt-type="'.dol_escape_htmltag($is_cie ? 'cie' : 'disp_faf_prod_'.$pkey).'" data-tt-title="'.dol_escape_htmltag($is_cie ? 'CIE' : 'FAF : '.$plabel).'" data-tt-projet="'.((int) $id).'" data-tt-mois="'.dol_escape_htmltag($ym).'" data-tt-task="'.((int) $tid).'"' : '';
                 print '<td class="'.$cls.'"'.($stl !== '' ? ' style="'.$stl.'"' : '').$tt_attrs.'>'.price($mval).' €</td>';
             }

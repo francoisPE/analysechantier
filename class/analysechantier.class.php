@@ -352,6 +352,35 @@ class AnalyseChantier
 
         return $html;
     }
+    /**
+     * Retourne les temps passés (table native element_time) regroupés par tâche pour un projet.
+     * @return array<int, array<int, array{date: int, duration: float}>>
+     */
+    public function getProjectTasksTimeSpent(int $project_id): array
+    {
+        $by_task = array();
+        if ($project_id <= 0) {
+            return $by_task;
+        }
+
+        $sql  = "SELECT t.rowid AS task_id, et.element_date, et.element_duration ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."element_time et ";
+        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."projet_task t ON t.rowid = et.fk_element ";
+        $sql .= "WHERE et.elementtype = 'task' AND t.fk_projet = ".$project_id." ";
+        $sql .= "ORDER BY et.element_date ASC, et.rowid ASC";
+
+        $res = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $tid = (int) $obj->task_id;
+                $by_task[$tid][] = array(
+                    'date'     => $this->db->jdate($obj->element_date),
+                    'duration' => (float) $obj->element_duration,
+                );
+            }
+        }
+        return $by_task;
+    }
 
     // Délégations façade vers les sous-classes spécialisées
     public function getControleDetails(string $type, int $projet_id, string $mois, ?int $task_id = null): array { return $this->controle->getControleDetails($type, $projet_id, $mois, $task_id); }

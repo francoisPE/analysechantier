@@ -77,8 +77,23 @@ $renderColHeaderCells = static function (array $cols, string $col_type): string 
 };
 
 $renderDocRow = static function (object $doc, string $doc_type, array $cols, string $col_type, array $links_map, array $links_fac_cde, array $all_factures, string $icon_linked, string $icon_unlinked, Translate $langs): string {
-    $badge = '';
-    $url   = DOL_URL_ROOT.'/comm/propal/card.php?id='.$doc->id;
+    // Repérer les OS qui possèdent déjà au moins une facture de situation
+    $os_with_situation = array();
+    if ($col_type === 'commande') {
+        foreach ($all_factures as $f_chk) {
+            if ((int) $f_chk->type === Facture::TYPE_SITUATION) {
+                foreach ($cols as $c_chk) {
+                    if (!empty($links_fac_cde[$f_chk->id.'_'.$c_chk->id])) {
+                        $os_with_situation[(int) $c_chk->id] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    $badge            = '';
+    $forbidden_cde_id = array();
+    $url              = DOL_URL_ROOT.'/comm/propal/card.php?id='.$doc->id;
     if ($doc_type === 'facture') {
         $url = DOL_URL_ROOT.'/compta/facture/card.php?facid='.$doc->id;
         if ((int) $doc->type === Facture::TYPE_SITUATION) {
@@ -104,26 +119,51 @@ $renderDocRow = static function (object $doc, string $doc_type, array $cols, str
                 if ($is_attached) {
                     if ($col_type === 'commande') {
                         $opt_lot = trim((string) ($col_item->array_options['options_lot'] ?? ''));
-                        if ($opt_lot !== '') {
-                            $lot_label = $opt_lot;
-                            break;
-                        }
+                        if ($opt_lot !== '') { $lot_label = $opt_lot; break; }
                     } elseif (trim((string) ($col_item->ref_client ?? '')) !== '') {
                         $lot_label = trim((string) $col_item->ref_client);
                         break;
                     }
                 }
             }
-            if ($lot_label === '') {
-                $lot_label = 'sansnom';
-            }
+            if ($lot_label === '') { $lot_label = 'sansnom'; }
             $badge = ' <span class="badge badge-status4">marché '.dol_escape_htmltag($lot_label).'</span>';
         } elseif ((int) $doc->type === Facture::TYPE_DEPOSIT) {
             $badge = ' <span class="badge badge-status1">'.$langs->trans("InvoiceDeposit").'</span>';
         } elseif ((int) $doc->type === Facture::TYPE_CREDIT_NOTE) {
             $badge = ' <span class="badge badge-status8">'.$langs->trans("InvoiceAvoir").'</span>';
+        } elseif ((int) $doc->type === Facture::TYPE_STANDARD && $col_type === 'commande') {
+            foreach ($cols as $c_chk) {
+                if (!empty($links_map[$doc->id.'_'.$c_chk->id]) && !empty($os_with_situation[(int) $c_chk->id])) {
+                    $forbidden_cde_id[(int) $c_chk->id] = true;
+                }
+            }
+            if (!empty($forbidden_cde_id)) {
+                $badge = ' <span class="badge badge-status8" title="Une facture standard ne doit pas être liée à un OS déjà suivi en situation">Interdit sur OS situation</span>';
+            }
         }
     }
+
+    $rc   = (string) ($doc->ref_client ?? '');
+    $out  = '<tr class="oddeven">';
+    $out .= '<td><a href="'.$url.'" target="_blank"><strong>'.dol_escape_htmltag($doc->ref).'</strong></a>'.$badge.'<br><span class="small opacitymedium">'.price($doc->total_ht).' € HT</span></td>';
+    $out .= '<td>';
+    $out .= '<span class="ac-refclient-view">'.($rc !== '' ? dol_escape_htmltag($rc) : '<span class="opacitymedium">-</span>').'</span>';
+    $out .= '<input type="text" class="flat small ac-refclient-input" data-doc-type="'.$doc_type.'" data-doc-id="'.$doc->id.'" data-orig-val="'.dol_escape_htmltag($rc).'" data-bold="0" value="'.dol_escape_htmltag($rc).'" placeholder="Réf. client" style="display:none; width:100px;">';
+    $out .= '</td>';
+    $out .= '<td>'.$doc->getLibStatut(2).'</td>';
+
+    foreach ($cols as $col) {
+        $is_linked = !empty($links_map[$doc->id.'_'.$col->id]);
+        $is_err    = ($is_linked && !empty($forbidden_cde_id[(int) $col->id]));
+        $bg_style  = $is_err ? 'background-color:#f8d7da; outline:1px solid #dc3545;' : ($is_linked ? 'background-color:#eaf7ed;' : '');
+        $out .= '<td class="center ac-link-cell" data-doc-type="'.$doc_type.'" data-doc-id="'.$doc->id.'" data-col-type="'.$col_type.'" data-cde-id="'.$col->id.'" data-linked="'.($is_linked ? '1' : '0').'" style="border-left:1px solid #ddd; '.$bg_style.'">';
+        $out .= $is_linked ? $icon_linked : $icon_unlinked;
+        $out .= '</td>';
+    }
+    $out .= '</tr>';
+    return $out;
+};
 
     $rc   = (string) ($doc->ref_client ?? '');
     $out  = '<tr class="oddeven">';

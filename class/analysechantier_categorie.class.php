@@ -120,13 +120,14 @@ class AnalyseChantierCategorie
         return $this->facViewCache[$projet_id][$mois] ?? array();
     }
 
-    /** Charge la vue an_fafdet_task une seule fois par projet et indexe par mois */
+    /** Charge la vue an_cache_fafdet_task une seule fois par projet et indexe par mois */
     private function getCachedFafViewRows(int $projet_id, string $mois): array
     {
         global $conf;
         if (!isset($this->fafViewCache[$projet_id])) {
             $this->fafViewCache[$projet_id] = array();
-            $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);            $sql .= "FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);
+            $sql  = "SELECT faf, faf_ref, fafdet, mois, prod_id, prod_ref, prod_label, account_number, statut_lien, task, total_ht ";
+            $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);
             $res  = $this->db->query($sql);
             if ($res) {
                 while ($obj = $this->db->fetch_object($res)) {

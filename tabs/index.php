@@ -71,7 +71,7 @@ print '</form>';
  */
 function renderRollingTable(int $pid, array $block, array $months, array $faf_products, string $url_ajax, AnalyseChantier $analyse, Translate $langs): void
 {
-    $heure_jour   = $analyse->getHeureJour();
+    $heure_jour   = $analyse->getHeuresParJour();
     $cout_horaire = $analyse->getCoutHoraireMoyen();
 
     $makeTtAttrs = static function (int $pid, string $type, string $title, string $ym, float $val): string {

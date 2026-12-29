@@ -44,26 +44,17 @@ class AnalyseChantierRecap
     {
         $months_set   = array_flip($months);
         $cout_horaire = $this->parent->getCoutHoraireMoyen();
-        $task_static  = new Task($this->db);
 
         foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
-            $raw_tasks = $task_static->getTasksArray(null, null, $pid);
-            if (!is_array($raw_tasks)) {
-                continue;
-            }
-            foreach ($raw_tasks as $t) {
-                $tObj = new Task($this->db);
-                if ($tObj->fetch((int) $t->id) <= 0) { continue; }
-                $times = $tObj->fetchTimeSpent();
-                if (!is_array($times)) { continue; }
+            foreach ($this->parent->getProjectTasksTimeSpent((int) $pid) as $times) {
                 foreach ($times as $ts) {
-                    $t_date = is_object($ts) ? $ts->task_date : $ts['task_date'];
-                    $t_dur  = is_object($ts) ? $ts->task_duration : $ts['task_duration'];
-                    $ym_t   = dol_print_date($t_date, '%Y-%m');
-                    if (!isset($months_set[$ym_t])) { continue; }
+                    $ym_t = dol_print_date($ts['date'], '%Y-%m');
+                    if (!isset($months_set[$ym_t])) {
+                        continue;
+                    }
 
                     $this->ensureRollingProject($projets, $pid, $proj->ref, $proj->title, $months);
-                    $h    = ((float) $t_dur) / 3600.0;
+                    $h    = $ts['duration'] / 3600.0;
                     $cost = $h * $cout_horaire;
 
                     $synthese['heures'][$ym_t]               += $h;
@@ -263,27 +254,21 @@ class AnalyseChantierRecap
             $heures_tsk[$tid_init] = $initHours();
         }
 
-        if (is_array($raw_tasks)) {
-            foreach ($raw_tasks as $t) {
-                $tid  = (int) $t->id;
-                $tObj = new Task($this->db);
-                if ($tObj->fetch($tid) <= 0) { continue; }
-                $times = $tObj->fetchTimeSpent();
-                if (!is_array($times)) { continue; }
-                foreach ($times as $ts) {
-                    $t_date = is_object($ts) ? $ts->task_date : $ts['task_date'];
-                    $t_dur  = is_object($ts) ? $ts->task_duration : $ts['task_duration'];
-                    $h      = ((float) $t_dur) / 3600.0;
-                    $ym_t   = dol_print_date($t_date, '%Y-%m');
-                    $heures_all['cumul_total']       += $h;
-                    $heures_tsk[$tid]['cumul_total'] += $h;
-                    if (isset($months_set[$ym_t])) {
-                        $heures_all['months'][$ym_t]       += $h;
-                        $heures_tsk[$tid]['months'][$ym_t] += $h;
-                    } elseif ($ym_t < $first_ym) {
-                        $heures_all['avant_debut']       += $h;
-                        $heures_tsk[$tid]['avant_debut'] += $h;
-                    }
+        foreach ($this->parent->getProjectTasksTimeSpent($project_id) as $tid => $times) {
+            if (!isset($heures_tsk[$tid])) {
+                continue;
+            }
+            foreach ($times as $ts) {
+                $h    = $ts['duration'] / 3600.0;
+                $ym_t = dol_print_date($ts['date'], '%Y-%m');
+                $heures_all['cumul_total']       += $h;
+                $heures_tsk[$tid]['cumul_total'] += $h;
+                if (isset($months_set[$ym_t])) {
+                    $heures_all['months'][$ym_t]       += $h;
+                    $heures_tsk[$tid]['months'][$ym_t] += $h;
+                } elseif ($ym_t < $first_ym) {
+                    $heures_all['avant_debut']       += $h;
+                    $heures_tsk[$tid]['avant_debut'] += $h;
                 }
             }
         }
