@@ -396,6 +396,7 @@ class AnalyseChantierDispatch
             }
         }
         uasort($commandes, static fn(Commande $a, Commande $b): int => strcmp((string) $a->ref, (string) $b->ref));
+        $this->parent->categorie->resolveProjectOsLots($commandes);
 
         $fac_ids = $proj->get_element_list('facture', 'facture');
         if (is_array($fac_ids)) {

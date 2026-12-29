@@ -52,10 +52,21 @@ $renderColHeaderCells = static function (array $cols, string $col_type): string 
         'osevolution' => '<span class="badge badge-status8" style="font-size:0.78em;">Évolution</span>',
     );
     foreach ($cols as $col) {
-        $rc = (string) ($col->ref_client ?? '');
-        $m_badge = ($col_type === 'commande' && !empty($col->marche) && isset($marche_badges[$col->marche])) ? '<br>'.$marche_badges[$col->marche] : '';
+        $rc       = (string) ($col->ref_client ?? '');
+        $m_badge  = '';
+        $lot_line = '';
+        if ($col_type === 'commande') {
+            $marche_val = (string) ($col->array_options['options_marche'] ?? '');
+            if ($marche_val !== '' && isset($marche_badges[$marche_val])) {
+                $m_badge = '<br>'.$marche_badges[$marche_val];
+            }
+            $lot_val = trim((string) ($col->array_options['options_lot'] ?? ''));
+            if ($lot_val !== '') {
+                $lot_line = '<br><span style="font-size:0.78em; color:#2c5e8a;">marché '.dol_escape_htmltag($lot_val).'</span>';
+            }
+        }
         $out .= '<th class="center" style="border-left:1px solid #ccc; width:135px; min-width:135px; max-width:135px;">';
-        $out .= '<a href="'.$base_url.$col->id.'" target="_blank"><strong>'.dol_escape_htmltag($col->ref).'</strong></a>'.$m_badge.'<br>';
+        $out .= '<a href="'.$base_url.$col->id.'" target="_blank"><strong>'.dol_escape_htmltag($col->ref).'</strong></a>'.$m_badge.$lot_line.'<br>';
         $out .= '<span class="small ac-refclient-view">'.($rc !== '' ? '<strong>'.dol_escape_htmltag($rc).'</strong>' : '<span class="opacitymedium">-</span>').'</span>';
         $out .= '<input type="text" class="flat small ac-refclient-input" data-doc-type="'.$col_type.'" data-doc-id="'.$col->id.'" data-orig-val="'.dol_escape_htmltag($rc).'" data-bold="1" value="'.dol_escape_htmltag($rc).'" placeholder="Réf. client" style="display:none; width:115px; margin:2px auto; text-align:center;">';
         $out .= '<br><span class="small opacitymedium">'.price($col->total_ht).' € HT</span><br>';
@@ -64,6 +75,7 @@ $renderColHeaderCells = static function (array $cols, string $col_type): string 
     }
     return $out;
 };
+
 $renderDocRow = static function (object $doc, string $doc_type, array $cols, string $col_type, array $links_map, array $links_fac_cde, array $all_factures, string $icon_linked, string $icon_unlinked, Translate $langs): string {
     $badge = '';
     $url   = DOL_URL_ROOT.'/comm/propal/card.php?id='.$doc->id;
@@ -79,19 +91,33 @@ $renderDocRow = static function (object $doc, string $doc_type, array $cols, str
                     }
                 }
             }
-            $best_col  = null;
+            $lot_label = '';
             $check_map = ($col_type === 'propal') ? $links_map : $links_fac_cde;
             foreach ($cols as $col_item) {
                 $is_attached = false;
                 foreach ($target_ids as $fid_check) {
-                    if (!empty($check_map[$fid_check.'_'.$col_item->id])) { $is_attached = true; break; }
+                    if (!empty($check_map[$fid_check.'_'.$col_item->id])) {
+                        $is_attached = true;
+                        break;
+                    }
                 }
-                if ($is_attached && ($best_col === null || (float) $col_item->total_ht > (float) $best_col->total_ht)) {
-                    $best_col = $col_item;
+                if ($is_attached) {
+                    if ($col_type === 'commande') {
+                        $opt_lot = trim((string) ($col_item->array_options['options_lot'] ?? ''));
+                        if ($opt_lot !== '') {
+                            $lot_label = $opt_lot;
+                            break;
+                        }
+                    } elseif (trim((string) ($col_item->ref_client ?? '')) !== '') {
+                        $lot_label = trim((string) $col_item->ref_client);
+                        break;
+                    }
                 }
             }
-            $lot_label = ($best_col !== null && trim((string) $best_col->ref_client) !== '') ? trim((string) $best_col->ref_client) : 'Lot sans nom';
-            $badge = ' <span class="badge badge-status4">'.dol_escape_htmltag($lot_label).'</span>';
+            if ($lot_label === '') {
+                $lot_label = 'sansnom';
+            }
+            $badge = ' <span class="badge badge-status4">marché '.dol_escape_htmltag($lot_label).'</span>';
         } elseif ((int) $doc->type === Facture::TYPE_DEPOSIT) {
             $badge = ' <span class="badge badge-status1">'.$langs->trans("InvoiceDeposit").'</span>';
         } elseif ((int) $doc->type === Facture::TYPE_CREDIT_NOTE) {

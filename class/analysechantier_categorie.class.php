@@ -510,18 +510,21 @@ class AnalyseChantierCategorie
     }
 
     /**
-     * Détermine la propriété "marche" d'un OS (commande client) :
-     * - 'osevolution' : contient au moins une ligne sur Pénalité, CIE, Révision ou RG
-     * - 'osmarche'    : rattaché à la première facture de situation
+     * Détermine la propriété "marche" d'un OS via les classes natives Dolibarr (Commande, Product, Facture) :
+     * - 'osevolution' : contient au moins un produit dont accountancy_code_sell correspond à Pénalité, CIE, Révision ou RG
+     * - 'osmarche'    : rattaché à la première facture de situation du cycle
      * - 'osavenant'   : autre OS de travaux
      */
     public function getOsMarcheType(int $commande_id): string
     {
-        global $conf;
-        if ($commande_id <= 0) {
+        require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+        require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+        require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+
+        $cde = new Commande($this->db);
+        if ($commande_id <= 0 || $cde->fetch($commande_id) <= 0) {
             return 'osavenant';
         }
-        $ent = (int) $conf->entity;
 
         $conf_keys = array(
             'ANALYSECHANTIER_COMPTES_PENALITE' => '70473%',
@@ -542,47 +545,115 @@ class AnalyseChantierCategorie
         $def_prod = getDolGlobalString('ACCOUNTING_PRODUCT_SOLD_ACCOUNT');
         $def_serv = getDolGlobalString('ACCOUNTING_SERVICE_SOLD_ACCOUNT');
 
-        $sql  = "SELECT cd.product_type, aa_l.account_number AS line_acc, aa_p.account_number AS prod_acc ";
-        $sql .= "FROM ".MAIN_DB_PREFIX."commandedet cd ";
-        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product p ON p.rowid = cd.fk_product ";
-        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."accounting_account aa_l ON aa_l.rowid = cd.fk_code_ventilation ";
-        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."accounting_account aa_p ON aa_p.rowid = p.accountancy_code_sell ";
-        $sql .= "WHERE cd.fk_commande = ".$commande_id." AND cd.product_type IN (0, 1)";
-
-        $res = $this->db->query($sql);
-        if ($res) {
-            while ($obj = $this->db->fetch_object($res)) {
-                $acc = trim((string) ($obj->line_acc ?? ''));
-                if ($acc === '') $acc = trim((string) ($obj->prod_acc ?? ''));
-                if ($acc === '') $acc = ((int) $obj->product_type === 1) ? $def_serv : $def_prod;
-                if ($acc !== '') {
-                    foreach ($patterns as $pat) {
-                        $regex = '/^'.str_replace('%', '.*', preg_quote($pat, '/')).'$/i';
-                        if (preg_match($regex, $acc)) {
-                            return 'osevolution';
-                        }
+        // 1. Parcours natif des lignes de la commande et lecture de Product::accountancy_code_sell
+        foreach (($cde->lines ?? array()) as $line) {
+            if (!in_array((int) $line->product_type, array(0, 1), true)) {
+                continue;
+            }
+            $acc = '';
+            if ((int) $line->fk_product > 0) {
+                $prod = new Product($this->db);
+                if ($prod->fetch((int) $line->fk_product) > 0) {
+                    $acc = trim((string) $prod->accountancy_code_sell);
+                }
+            }
+            if ($acc === '') {
+                $acc = ((int) $line->product_type === 1) ? $def_serv : $def_prod;
+            }
+            if ($acc !== '') {
+                foreach ($patterns as $pat) {
+                    $regex = '/^'.str_replace('%', '.*', preg_quote($pat, '/')).'$/i';
+                    if (preg_match($regex, $acc)) {
+                        return 'osevolution';
                     }
                 }
             }
         }
 
-        $sql_fac  = "SELECT f.rowid, f.situation_counter, f.fk_prev_id ";
-        $sql_fac .= "FROM ".MAIN_DB_PREFIX."element_element ee ";
-        $sql_fac .= "INNER JOIN ".MAIN_DB_PREFIX."facture f ON (";
-        $sql_fac .= "  (ee.sourcetype = 'commande' AND ee.fk_source = ".$commande_id." AND ee.targettype = 'facture' AND ee.fk_target = f.rowid) ";
-        $sql_fac .= "  OR (ee.sourcetype = 'facture' AND ee.fk_source = f.rowid AND ee.targettype = 'commande' AND ee.fk_target = ".$commande_id.")";
-        $sql_fac .= ") WHERE f.type = 5 AND f.fk_statut > 0 AND f.entity = ".$ent;
-
-        $res_fac = $this->db->query($sql_fac);
-        if ($res_fac) {
-            while ($fac = $this->db->fetch_object($res_fac)) {
-                if ((int) $fac->situation_counter === 1 || (int) $fac->fk_prev_id === 0) {
-                    return 'osmarche';
-                }
+        // 2. Vérification native des factures liées à la commande via fetchObjectLinked()
+        $cde->fetchObjectLinked();
+        foreach (($cde->linkedObjects['facture'] ?? array()) as $fac) {
+            if ((int) $fac->type !== Facture::TYPE_SITUATION) {
+                continue;
+            }
+            // Première facture du cycle si fk_prev_id est vide et situation_counter <= 1
+            if (empty($fac->fk_prev_id) && (int) $fac->situation_counter <= 1) {
+                return 'osmarche';
             }
         }
 
         return 'osavenant';
+    }
+    /**
+     * Calcule la propriété "lot" de chaque OS d'un projet via les objets liés natifs Dolibarr :
+     * - Chaque cycle de situation (situation_cycle_ref) définit un lot.
+     * - Si l'osmarche rattaché à ce cycle possède une ref_client, le lot prend ce nom.
+     * - Sinon, il est nommé 'sansnom1', 'sansnom2', etc.
+     * - Tous les OS rattachés aux factures de ce cycle reçoivent le nom du lot dans $cde->array_options['options_lot'].
+     *
+     * @param Commande[] $commandes Liste des commandes du projet (triées par ref/date)
+     */
+    public function resolveProjectOsLots(array $commandes): void
+    {
+        require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+
+        // 1. Repérer pour chaque OS ses cycles de situation liés et identifier l'osmarche de chaque cycle
+        $cycles_lot_name = array();
+        $os_cycles       = array();
+        $unnamed_counter = 1;
+
+        // Premier passage : collecter tous les cycles de situation liés à chaque OS
+        foreach ($commandes as $cde) {
+            $cid = (int) $cde->id;
+            $os_cycles[$cid] = array();
+            $cde->fetchObjectLinked();
+
+            foreach (($cde->linkedObjects['facture'] ?? array()) as $fac) {
+                if ((int) $fac->type !== Facture::TYPE_SITUATION) {
+                    continue;
+                }
+                $cycle = trim((string) ($fac->situation_cycle_ref ?? ''));
+                if ($cycle === '') {
+                    $cycle = 'CYCLE_FAC_'.$fac->id;
+                }
+                $os_cycles[$cid][$cycle] = $cycle;
+            }
+        }
+
+        // Deuxième passage : nommer chaque cycle à partir de son osmarche (ref_client ou sansnom1, sansnom2...)
+        foreach ($commandes as $cde) {
+            $cid         = (int) $cde->id;
+            $marche_type = (string) ($cde->array_options['options_marche'] ?? '');
+            if ($marche_type !== 'osmarche') {
+                continue;
+            }
+            foreach ($os_cycles[$cid] as $cycle) {
+                if (!isset($cycles_lot_name[$cycle])) {
+                    $rc = trim((string) ($cde->ref_client ?? ''));
+                    if ($rc !== '') {
+                        $cycles_lot_name[$cycle] = $rc;
+                    } else {
+                        $cycles_lot_name[$cycle] = 'sansnom'.$unnamed_counter;
+                        $unnamed_counter++;
+                    }
+                }
+            }
+        }
+
+        // Troisième passage : attribuer le nom du lot à chaque OS (osmarche, osavenant, osevolution) du cycle
+        foreach ($commandes as $cde) {
+            $cid   = (int) $cde->id;
+            $names = array();
+            foreach ($os_cycles[$cid] as $cycle) {
+                if (!isset($cycles_lot_name[$cycle])) {
+                    // Cycle sans osmarche explicite : fallback sur la ref_client de cet OS ou sansnomN
+                    $rc = trim((string) ($cde->ref_client ?? ''));
+                    $cycles_lot_name[$cycle] = ($rc !== '') ? $rc : 'sansnom'.($unnamed_counter++);
+                }
+                $names[$cycles_lot_name[$cycle]] = $cycles_lot_name[$cycle];
+            }
+            $cde->array_options['options_lot'] = !empty($names) ? implode(', ', $names) : '';
+        }
     }
 
 }
