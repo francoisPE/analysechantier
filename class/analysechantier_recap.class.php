@@ -287,14 +287,16 @@ class AnalyseChantierRecap
             }
         }
 
-        $sql_faf  = "SELECT f.rowid AS faf_id, f.type AS faf_type, f.fk_statut, f.datef, DATE_FORMAT(f.datef, '%Y-%m') AS mois, ";
+        $sql_faf  = "SELECT DISTINCT f.rowid AS faf_id, f.type AS faf_type, f.fk_statut, f.datef, DATE_FORMAT(f.datef, '%Y-%m') AS mois, ";
         $sql_faf .= "fd.rowid AS fafdet_id, fd.fk_product, fd.fk_code_ventilation, fd.product_type, fd.total_ht, fd.fk_remise_except, ";
         $sql_faf .= "prod.ref AS prod_ref, prod.label AS prod_label, COALESCE(fde.linktask, 0) AS raw_linktask ";
         $sql_faf .= "FROM ".MAIN_DB_PREFIX."facture_fourn f ";
         $sql_faf .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det fd ON fd.fk_facture_fourn = f.rowid ";
+        $sql_faf .= "LEFT JOIN ".MAIN_DB_PREFIX."an_cdefaf cf ON cf.faf = f.rowid ";
+        $sql_faf .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
         $sql_faf .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn_det_extrafields fde ON fde.fk_object = fd.rowid ";
         $sql_faf .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = fd.fk_product ";
-        $sql_faf .= "WHERE f.fk_projet = ".$project_id." AND f.entity = ".$ent;
+        $sql_faf .= "WHERE COALESCE(f.fk_projet, cde.fk_projet, 0) = ".$project_id." AND f.entity = ".$ent;
         $res_faf = $this->db->query($sql_faf);
         if ($res_faf) {
             while ($obj = $this->db->fetch_object($res_faf)) {
@@ -336,6 +338,78 @@ class AnalyseChantierRecap
                         $by_task[$tid][$pkey]['avant_debut'] += $amt;
                     }
                 }
+            }
+        }
+
+        // Commandes fournisseurs non encore facturées (llx_commande_fournisseur - factures liées)
+        $billed_by_cde_prod = array();
+        $sql_billed  = "SELECT cf.cde AS cde_id, fd.fk_product, COALESCE(fde.linktask, 0) AS raw_linktask, ";
+        $sql_billed .= "fd.fk_code_ventilation, fd.product_type, fd.total_ht, fd.fk_remise_except ";
+        $sql_billed .= "FROM ".MAIN_DB_PREFIX."an_cdefaf cf ";
+        $sql_billed .= "INNER JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
+        $sql_billed .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn f ON f.rowid = cf.faf ";
+        $sql_billed .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det fd ON fd.fk_facture_fourn = f.rowid ";
+        $sql_billed .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn_det_extrafields fde ON fde.fk_object = fd.rowid ";
+        $sql_billed .= "WHERE cde.fk_projet = ".$project_id." AND cde.entity = ".$ent." AND f.fk_statut > 0 AND f.type != 3";
+        $res_b = $this->db->query($sql_billed);
+        if ($res_b) {
+            while ($obj = $this->db->fetch_object($res_b)) {
+                if (!in_array((int) $obj->product_type, array(0, 1), true)) { continue; }
+                if (!empty($obj->fk_remise_except) && (int) $obj->fk_remise_except > 0) { continue; }
+                $acc = $this->parent->resolveLineAccountNumber($obj, 'buy');
+                if ($this->parent->isCotraitanceAccount($acc)) { continue; }
+                $is_cie = ($this->parent->getFacSpecialType($acc) === 'cie');
+                if (!$is_cie && !str_starts_with($acc, '6')) { continue; }
+
+                $fk_prod = (int) ($obj->fk_product ?? 0);
+                $pkey    = $is_cie ? 'Z_CIE' : (($fk_prod > 0) ? 'P_'.$fk_prod : 'P_LIBRE');
+                $bkey    = ((int) $obj->cde_id).'_'.$pkey;
+                $billed_by_cde_prod[$bkey] = ($billed_by_cde_prod[$bkey] ?? 0.0) + (float) $obj->total_ht;
+            }
+        }
+
+        $sql_cde  = "SELECT cf.rowid AS cde_id, cf.fk_statut, cfd.rowid AS cfdet_id, cfd.fk_product, ";
+        $sql_cde .= "cfd.fk_code_ventilation, cfd.product_type, cfd.total_ht, cfd.fk_remise_except, ";
+        $sql_cde .= "prod.ref AS prod_ref, prod.label AS prod_label, COALESCE(cfde.linktask, 0) AS raw_linktask ";
+        $sql_cde .= "FROM ".MAIN_DB_PREFIX."commande_fournisseur cf ";
+        $sql_cde .= "INNER JOIN ".MAIN_DB_PREFIX."commande_fournisseurdet cfd ON cfd.fk_commande = cf.rowid ";
+        $sql_cde .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseurdet_extrafields cfde ON cfde.fk_object = cfd.rowid ";
+        $sql_cde .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = cfd.fk_product ";
+        $sql_cde .= "WHERE cf.fk_projet = ".$project_id." AND cf.entity = ".$ent." AND cf.fk_statut IN (1, 2, 3, 4)";
+        $res_cde = $this->db->query($sql_cde);
+        if ($res_cde) {
+            while ($obj = $this->db->fetch_object($res_cde)) {
+                if (!in_array((int) $obj->product_type, array(0, 1), true)) { continue; }
+                if (!empty($obj->fk_remise_except) && (int) $obj->fk_remise_except > 0) { continue; }
+                $acc = $this->parent->resolveLineAccountNumber($obj, 'buy');
+                if ($this->parent->isCotraitanceAccount($acc)) { continue; }
+                $is_cie = ($this->parent->getFacSpecialType($acc) === 'cie');
+                if (!$is_cie && !str_starts_with($acc, '6')) { continue; }
+
+                $fk_prod = (int) ($obj->fk_product ?? 0);
+                $pkey    = $is_cie ? 'Z_CIE' : (($fk_prod > 0) ? 'P_'.$fk_prod : 'P_LIBRE');
+                $plabel  = $is_cie ? 'CIE' : (($fk_prod > 0) ? trim(($obj->prod_ref ?? '').' - '.($obj->prod_label ?? ''), ' -') : $langs->trans('PurchasesWithoutProduct'));
+                $tid     = (int) $obj->raw_linktask;
+                if ($tid === 0) { $tid = ($nb_tasks === 1 && $unique_task_id !== null) ? $unique_task_id : -1; }
+                if (!isset($tasks_list[$tid])) { $tid = -1; }
+
+                $amt    = (float) $obj->total_ht;
+                $bkey   = ((int) $obj->cde_id).'_'.$pkey;
+                $billed = $billed_by_cde_prod[$bkey] ?? 0.0;
+                if ($billed > 0.0) {
+                    $used = min($amt, $billed);
+                    $amt -= $used;
+                    $billed_by_cde_prod[$bkey] -= $used;
+                }
+                if (abs($amt) < 0.001) { continue; }
+
+                $catalog[0][$pkey]    = $plabel;
+                $catalog[$tid][$pkey] = $plabel;
+                if (!isset($complet[$pkey])) { $complet[$pkey] = $initRow(); }
+                if (!isset($by_task[$tid][$pkey])) { $by_task[$tid][$pkey] = $initRow(); }
+
+                $complet[$pkey]['cde_fourn']       += $amt;
+                $by_task[$tid][$pkey]['cde_fourn'] += $amt;
             }
         }
 
@@ -421,12 +495,14 @@ class AnalyseChantierRecap
         $unique_task_id = ($nb_tasks === 1) ? (int) $raw_tasks[0]->id : null;
 
         $faf_cumul = array();
-        $sql  = "SELECT f.rowid AS faf_id, f.type AS faf_type, fd.rowid AS fafdet_id, fd.fk_product, ";
+        $sql  = "SELECT DISTINCT f.rowid AS faf_id, f.type AS faf_type, fd.rowid AS fafdet_id, fd.fk_product, ";
         $sql .= "fd.fk_code_ventilation, fd.product_type, fd.total_ht, fd.fk_remise_except, COALESCE(fde.linktask, 0) AS raw_linktask ";
         $sql .= "FROM ".MAIN_DB_PREFIX."facture_fourn f ";
         $sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det fd ON fd.fk_facture_fourn = f.rowid ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."an_cdefaf cf ON cf.faf = f.rowid ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn_det_extrafields fde ON fde.fk_object = fd.rowid ";
-        $sql .= "WHERE f.fk_projet = ".$project_id." AND f.entity = ".$ent." AND f.fk_statut > 0 AND f.type != 3";
+        $sql .= "WHERE COALESCE(f.fk_projet, cde.fk_projet, 0) = ".$project_id." AND f.entity = ".$ent." AND f.fk_statut > 0 AND f.type != 3";
 
         $res = $this->db->query($sql);
         if ($res) {

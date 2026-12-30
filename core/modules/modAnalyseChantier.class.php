@@ -57,9 +57,9 @@ class modAnalyseChantier extends DolibarrModules
             array('ANALYSECHANTIER_COMPTES_CIE', 'chaine', '70471%', 'Préfixes des comptes CIE', 0),
             array('ANALYSECHANTIER_COMPTES_REVISION', 'chaine', '70472%', 'Préfixes des comptes de révision de prix', 0),
             array('ANALYSECHANTIER_COMPTES_RG', 'chaine', '4117%', 'Préfixes des comptes de retenue de garantie', 0),
-            array('ANALYSECHANTIER_SEUIL_ECART', 'chaine', '0.01', 'Seuil de tolérance d\'écart en euros HT', 0),
-            array('ANALYSECHANTIER_COUTHORAIREMOYEN', 'chaine', '45', 'Coût horaire moyen de main-d\'œuvre (€ HT/h)', 0),
-            array('ANALYSECHANTIER_HEURE_JOUR', 'chaine', '7', 'Nombre d\'heures travaillées par jour', 0),
+            array('ANALYSECHANTIER_SEUIL_ECART', 'chaine', '0.10', 'Seuil de tolérance d\'écart en euros HT', 0),
+            array('ANALYSECHANTIER_COUTHORAIREMOYEN', 'chaine', '30', 'Coût horaire moyen de main-d\'œuvre (€ HT/h)', 0),
+            array('ANALYSECHANTIER_HEURE_JOUR', 'chaine', '7.8', 'Nombre d\'heures travaillées par jour', 0),
         );
 
         // Permissions du module Analyse Chantier
@@ -88,13 +88,13 @@ class modAnalyseChantier extends DolibarrModules
         $r++;
 
         // Onglets ajoutés dans la Fiche Projet
-        // 1. Remplacer le bloc $this->tabs par :
         $this->tabs = array(
             'project:+chantier_recap:RecapChantier:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/chantier_recap.php?id=__ID__',
             'project:+liens_marche:LiensDevisOsFac:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/liens_marche.php?id=__ID__',
-            'project:+devis_tache_st:TabDevisTachesSt:analysechantier@analysechantier:$user->hasRight("projet", "lire"):/analysechantier/tabs/devis_tache_st.php?id=__ID__',
+            'project:+devis_tache_st:TabDevisTachesSt:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/devis_tache_st.php?id=__ID__',
             'project:+faf_taches:AchatsEtTaches:analysechantier@analysechantier:$user->hasRight("analysechantier", "project", "read"):/analysechantier/tabs/faf_taches.php?id=__ID__',
         );
+
 
         $this->dictionaries = array();
         $this->boxes        = array();
@@ -328,80 +328,73 @@ class modAnalyseChantier extends DolibarrModules
             1
         );
 
-        // 3. Définition des 24 triggers MariaDB (INSERT, UPDATE, DELETE + element_element)
         $dirty = $p."an_cache_dirty";
+        $markFacDirty = static function (string $facIdExpr) use ($p, $dirty): string {
+            return "INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture WHERE rowid = ".$facIdExpr."; "
+                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(pr.fk_projet, 0) FROM ".$p."element_element ee INNER JOIN ".$p."propal pr ON pr.rowid = ee.fk_source WHERE ee.sourcetype = 'propal' AND ee.targettype = 'facture' AND ee.fk_target = ".$facIdExpr."; "
+                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(co.fk_projet, 0) FROM ".$p."element_element ee INNER JOIN ".$p."commande co ON co.rowid = ee.fk_source WHERE ee.sourcetype = 'commande' AND ee.targettype = 'facture' AND ee.fk_target = ".$facIdExpr."; ";
+        };
+
+        $markFafDirty = static function (string $fafIdExpr) use ($p, $dirty): string {
+            return "INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture_fourn WHERE rowid = ".$fafIdExpr."; "
+                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(cf.fk_projet, 0) FROM ".$p."element_element ee INNER JOIN ".$p."commande_fournisseur cf ON cf.rowid = ee.fk_source WHERE ee.sourcetype = 'order_supplier' AND ee.targettype = 'invoice_supplier' AND ee.fk_target = ".$fafIdExpr."; ";
+        };
         $triggers = array(
             // Factures clients
-            'trg_an_fac_ai' => "CREATE TRIGGER trg_an_fac_ai AFTER INSERT ON ".$p."facture FOR EACH ROW BEGIN "
-                ."IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; "
-                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT pr.fk_projet FROM ".$p."element_element ee INNER JOIN ".$p."propal pr ON pr.rowid = ee.fk_source WHERE ee.sourcetype = 'propal' AND ee.targettype = 'facture' AND ee.fk_target = NEW.rowid AND COALESCE(pr.fk_projet, 0) > 0; "
-                ."END",
-            'trg_an_fac_au' => "CREATE TRIGGER trg_an_fac_au AFTER UPDATE ON ".$p."facture FOR EACH ROW BEGIN "
-                ."IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; "
-                ."IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; "
-                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT pr.fk_projet FROM ".$p."element_element ee INNER JOIN ".$p."propal pr ON pr.rowid = ee.fk_source WHERE ee.sourcetype = 'propal' AND ee.targettype = 'facture' AND ee.fk_target = NEW.rowid AND COALESCE(pr.fk_projet, 0) > 0; "
-                ."END",
-            'trg_an_fac_ad' => "CREATE TRIGGER trg_an_fac_ad AFTER DELETE ON ".$p."facture FOR EACH ROW BEGIN IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; END",
+            'trg_an_fac_ai' => "CREATE TRIGGER trg_an_fac_ai AFTER INSERT ON ".$p."facture FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (COALESCE(NEW.fk_projet, 0)); ".$markFacDirty("NEW.rowid")."END",
+            'trg_an_fac_au' => "CREATE TRIGGER trg_an_fac_au AFTER UPDATE ON ".$p."facture FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (COALESCE(OLD.fk_projet, 0)); INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (COALESCE(NEW.fk_projet, 0)); ".$markFacDirty("NEW.rowid")."END",
+            'trg_an_fac_ad' => "CREATE TRIGGER trg_an_fac_ad AFTER DELETE ON ".$p."facture FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (COALESCE(OLD.fk_projet, 0)); INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (0); END",
 
             // Lignes et extrafields factures clients
-            'trg_an_facdet_ai' => "CREATE TRIGGER trg_an_facdet_ai AFTER INSERT ON ".$p."facturedet FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture WHERE rowid = NEW.fk_facture AND COALESCE(fk_projet, 0) > 0; END",
-            'trg_an_facdet_au' => "CREATE TRIGGER trg_an_facdet_au AFTER UPDATE ON ".$p."facturedet FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture WHERE rowid = NEW.fk_facture AND COALESCE(fk_projet, 0) > 0; END",
-            'trg_an_facdet_ad' => "CREATE TRIGGER trg_an_facdet_ad AFTER DELETE ON ".$p."facturedet FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture WHERE rowid = OLD.fk_facture AND COALESCE(fk_projet, 0) > 0; END",
-            'trg_an_facdet_ext_ai' => "CREATE TRIGGER trg_an_facdet_ext_ai AFTER INSERT ON ".$p."facturedet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT f.fk_projet FROM ".$p."facturedet fd INNER JOIN ".$p."facture f ON f.rowid = fd.fk_facture WHERE fd.rowid = NEW.fk_object AND COALESCE(f.fk_projet, 0) > 0; END",
-            'trg_an_facdet_ext_au' => "CREATE TRIGGER trg_an_facdet_ext_au AFTER UPDATE ON ".$p."facturedet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT f.fk_projet FROM ".$p."facturedet fd INNER JOIN ".$p."facture f ON f.rowid = fd.fk_facture WHERE fd.rowid = NEW.fk_object AND COALESCE(f.fk_projet, 0) > 0; END",
-            'trg_an_facdet_ext_ad' => "CREATE TRIGGER trg_an_facdet_ext_ad AFTER DELETE ON ".$p."facturedet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT f.fk_projet FROM ".$p."facturedet fd INNER JOIN ".$p."facture f ON f.rowid = fd.fk_facture WHERE fd.rowid = OLD.fk_object AND COALESCE(f.fk_projet, 0) > 0; END",
+            'trg_an_facdet_ai' => "CREATE TRIGGER trg_an_facdet_ai AFTER INSERT ON ".$p."facturedet FOR EACH ROW BEGIN ".$markFacDirty("NEW.fk_facture")."END",
+            'trg_an_facdet_au' => "CREATE TRIGGER trg_an_facdet_au AFTER UPDATE ON ".$p."facturedet FOR EACH ROW BEGIN ".$markFacDirty("NEW.fk_facture")."END",
+            'trg_an_facdet_ad' => "CREATE TRIGGER trg_an_facdet_ad AFTER DELETE ON ".$p."facturedet FOR EACH ROW BEGIN ".$markFacDirty("OLD.fk_facture")."END",
+            'trg_an_facdet_ext_ai' => "CREATE TRIGGER trg_an_facdet_ext_ai AFTER INSERT ON ".$p."facturedet_extrafields FOR EACH ROW BEGIN ".$markFacDirty("(SELECT fk_facture FROM ".$p."facturedet WHERE rowid = NEW.fk_object LIMIT 1)")."END",
+            'trg_an_facdet_ext_au' => "CREATE TRIGGER trg_an_facdet_ext_au AFTER UPDATE ON ".$p."facturedet_extrafields FOR EACH ROW BEGIN ".$markFacDirty("(SELECT fk_facture FROM ".$p."facturedet WHERE rowid = NEW.fk_object LIMIT 1)")."END",
+            'trg_an_facdet_ext_ad' => "CREATE TRIGGER trg_an_facdet_ext_ad AFTER DELETE ON ".$p."facturedet_extrafields FOR EACH ROW BEGIN ".$markFacDirty("(SELECT fk_facture FROM ".$p."facturedet WHERE rowid = OLD.fk_object LIMIT 1)")."END",
+
             // Factures fournisseurs
-            'trg_an_faf_ai' => "CREATE TRIGGER trg_an_faf_ai AFTER INSERT ON ".$p."facture_fourn FOR EACH ROW BEGIN "
-                ."IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; "
-                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT cf.fk_projet FROM ".$p."element_element ee INNER JOIN ".$p."commande_fournisseur cf ON cf.rowid = ee.fk_source WHERE ee.sourcetype = 'order_supplier' AND ee.targettype = 'invoice_supplier' AND ee.fk_target = NEW.rowid AND COALESCE(cf.fk_projet, 0) > 0; "
-                ."END",
-            'trg_an_faf_au' => "CREATE TRIGGER trg_an_faf_au AFTER UPDATE ON ".$p."facture_fourn FOR EACH ROW BEGIN "
-                ."IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; "
-                ."IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; "
-                ."INSERT IGNORE INTO ".$dirty." (projet_id) SELECT cf.fk_projet FROM ".$p."element_element ee INNER JOIN ".$p."commande_fournisseur cf ON cf.rowid = ee.fk_source WHERE ee.sourcetype = 'order_supplier' AND ee.targettype = 'invoice_supplier' AND ee.fk_target = NEW.rowid AND COALESCE(cf.fk_projet, 0) > 0; "
-                ."END",
-            'trg_an_faf_ad' => "CREATE TRIGGER trg_an_faf_ad AFTER DELETE ON ".$p."facture_fourn FOR EACH ROW BEGIN IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; END",
+            'trg_an_faf_ai' => "CREATE TRIGGER trg_an_faf_ai AFTER INSERT ON ".$p."facture_fourn FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (COALESCE(NEW.fk_projet, 0)); ".$markFafDirty("NEW.rowid")."END",
+            'trg_an_faf_au' => "CREATE TRIGGER trg_an_faf_au AFTER UPDATE ON ".$p."facture_fourn FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (COALESCE(OLD.fk_projet, 0)); INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (COALESCE(NEW.fk_projet, 0)); ".$markFafDirty("NEW.rowid")."END",
+            'trg_an_faf_ad' => "CREATE TRIGGER trg_an_faf_ad AFTER DELETE ON ".$p."facture_fourn FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (COALESCE(OLD.fk_projet, 0)); INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (0); END",
 
             // Lignes et extrafields factures fournisseurs
-            'trg_an_fafdet_ai' => "CREATE TRIGGER trg_an_fafdet_ai AFTER INSERT ON ".$p."facture_fourn_det FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture_fourn WHERE rowid = NEW.fk_facture_fourn AND COALESCE(fk_projet, 0) > 0; END",
-            'trg_an_fafdet_au' => "CREATE TRIGGER trg_an_fafdet_au AFTER UPDATE ON ".$p."facture_fourn_det FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture_fourn WHERE rowid = NEW.fk_facture_fourn AND COALESCE(fk_projet, 0) > 0; END",
-            'trg_an_fafdet_ad' => "CREATE TRIGGER trg_an_fafdet_ad AFTER DELETE ON ".$p."facture_fourn_det FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture_fourn WHERE rowid = OLD.fk_facture_fourn AND COALESCE(fk_projet, 0) > 0; END",
-            'trg_an_fafdet_ext_ai' => "CREATE TRIGGER trg_an_fafdet_ext_ai AFTER INSERT ON ".$p."facture_fourn_det_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT f.fk_projet FROM ".$p."facture_fourn_det fd INNER JOIN ".$p."facture_fourn f ON f.rowid = fd.fk_facture_fourn WHERE fd.rowid = NEW.fk_object AND COALESCE(f.fk_projet, 0) > 0; END",
-            'trg_an_fafdet_ext_au' => "CREATE TRIGGER trg_an_fafdet_ext_au AFTER UPDATE ON ".$p."facture_fourn_det_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT f.fk_projet FROM ".$p."facture_fourn_det fd INNER JOIN ".$p."facture_fourn f ON f.rowid = fd.fk_facture_fourn WHERE fd.rowid = NEW.fk_object AND COALESCE(f.fk_projet, 0) > 0; END",
-            'trg_an_fafdet_ext_ad' => "CREATE TRIGGER trg_an_fafdet_ext_ad AFTER DELETE ON ".$p."facture_fourn_det_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT f.fk_projet FROM ".$p."facture_fourn_det fd INNER JOIN ".$p."facture_fourn f ON f.rowid = fd.fk_facture_fourn WHERE fd.rowid = OLD.fk_object AND COALESCE(f.fk_projet, 0) > 0; END",
+            'trg_an_fafdet_ai' => "CREATE TRIGGER trg_an_fafdet_ai AFTER INSERT ON ".$p."facture_fourn_det FOR EACH ROW BEGIN ".$markFafDirty("NEW.fk_facture_fourn")."END",
+            'trg_an_fafdet_au' => "CREATE TRIGGER trg_an_fafdet_au AFTER UPDATE ON ".$p."facture_fourn_det FOR EACH ROW BEGIN ".$markFafDirty("NEW.fk_facture_fourn")."END",
+            'trg_an_fafdet_ad' => "CREATE TRIGGER trg_an_fafdet_ad AFTER DELETE ON ".$p."facture_fourn_det FOR EACH ROW BEGIN ".$markFafDirty("OLD.fk_facture_fourn")."END",
+            'trg_an_fafdet_ext_ai' => "CREATE TRIGGER trg_an_fafdet_ext_ai AFTER INSERT ON ".$p."facture_fourn_det_extrafields FOR EACH ROW BEGIN ".$markFafDirty("(SELECT fk_facture_fourn FROM ".$p."facture_fourn_det WHERE rowid = NEW.fk_object LIMIT 1)")."END",
+            'trg_an_fafdet_ext_au' => "CREATE TRIGGER trg_an_fafdet_ext_au AFTER UPDATE ON ".$p."facture_fourn_det_extrafields FOR EACH ROW BEGIN ".$markFafDirty("(SELECT fk_facture_fourn FROM ".$p."facture_fourn_det WHERE rowid = NEW.fk_object LIMIT 1)")."END",
+            'trg_an_fafdet_ext_ad' => "CREATE TRIGGER trg_an_fafdet_ext_ad AFTER DELETE ON ".$p."facture_fourn_det_extrafields FOR EACH ROW BEGIN ".$markFafDirty("(SELECT fk_facture_fourn FROM ".$p."facture_fourn_det WHERE rowid = OLD.fk_object LIMIT 1)")."END",
 
-            // Extrafields devis (liaison ligne devis -> tâche)
-            'trg_an_propdet_ext_ai' => "CREATE TRIGGER trg_an_propdet_ext_ai AFTER INSERT ON ".$p."propaldet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT pr.fk_projet FROM ".$p."propaldet pd INNER JOIN ".$p."propal pr ON pr.rowid = pd.fk_propal WHERE pd.rowid = NEW.fk_object AND COALESCE(pr.fk_projet, 0) > 0; END",
-            'trg_an_propdet_ext_au' => "CREATE TRIGGER trg_an_propdet_ext_au AFTER UPDATE ON ".$p."propaldet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT pr.fk_projet FROM ".$p."propaldet pd INNER JOIN ".$p."propal pr ON pr.rowid = pd.fk_propal WHERE pd.rowid = NEW.fk_object AND COALESCE(pr.fk_projet, 0) > 0; END",
-            'trg_an_propdet_ext_ad' => "CREATE TRIGGER trg_an_propdet_ext_ad AFTER DELETE ON ".$p."propaldet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT pr.fk_projet FROM ".$p."propaldet pd INNER JOIN ".$p."propal pr ON pr.rowid = pd.fk_propal WHERE pd.rowid = OLD.fk_object AND COALESCE(pr.fk_projet, 0) > 0; END",
-
-            // Tâches projet (passage mono-tâche <-> multi-tâches)
+            // Extrafields devis & Tâches projet
+            'trg_an_propdet_ext_ai' => "CREATE TRIGGER trg_an_propdet_ext_ai AFTER INSERT ON ".$p."propaldet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(pr.fk_projet, 0) FROM ".$p."propaldet pd INNER JOIN ".$p."propal pr ON pr.rowid = pd.fk_propal WHERE pd.rowid = NEW.fk_object; END",
+            'trg_an_propdet_ext_au' => "CREATE TRIGGER trg_an_propdet_ext_au AFTER UPDATE ON ".$p."propaldet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(pr.fk_projet, 0) FROM ".$p."propaldet pd INNER JOIN ".$p."propal pr ON pr.rowid = pd.fk_propal WHERE pd.rowid = NEW.fk_object; END",
+            'trg_an_propdet_ext_ad' => "CREATE TRIGGER trg_an_propdet_ext_ad AFTER DELETE ON ".$p."propaldet_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(pr.fk_projet, 0) FROM ".$p."propaldet pd INNER JOIN ".$p."propal pr ON pr.rowid = pd.fk_propal WHERE pd.rowid = OLD.fk_object; END",
             'trg_an_task_ai' => "CREATE TRIGGER trg_an_task_ai AFTER INSERT ON ".$p."projet_task FOR EACH ROW BEGIN IF COALESCE(NEW.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (NEW.fk_projet); END IF; END",
             'trg_an_task_ad' => "CREATE TRIGGER trg_an_task_ad AFTER DELETE ON ".$p."projet_task FOR EACH ROW BEGIN IF COALESCE(OLD.fk_projet, 0) > 0 THEN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (OLD.fk_projet); END IF; END",
 
-            // Liaisons entre objets Dolibarr (devis <-> commande <-> facture / commande fourn <-> facture fourn)
-            'trg_an_el_ai' => "CREATE TRIGGER trg_an_el_ai AFTER INSERT ON ".$p."element_element FOR EACH ROW BEGIN "
-                ."IF NEW.sourcetype = 'propal' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."propal WHERE rowid = NEW.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.targettype = 'propal' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."propal WHERE rowid = NEW.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.sourcetype = 'commande' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."commande WHERE rowid = NEW.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.targettype = 'commande' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."commande WHERE rowid = NEW.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.sourcetype = 'facture' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture WHERE rowid = NEW.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.targettype = 'facture' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture WHERE rowid = NEW.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.sourcetype = 'order_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."commande_fournisseur WHERE rowid = NEW.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.targettype = 'order_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."commande_fournisseur WHERE rowid = NEW.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.sourcetype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture_fourn WHERE rowid = NEW.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF NEW.targettype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture_fourn WHERE rowid = NEW.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."END",
-            'trg_an_el_ad' => "CREATE TRIGGER trg_an_el_ad AFTER DELETE ON ".$p."element_element FOR EACH ROW BEGIN "
-                ."IF OLD.sourcetype = 'propal' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."propal WHERE rowid = OLD.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF OLD.targettype = 'propal' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."propal WHERE rowid = OLD.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF OLD.sourcetype = 'commande' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."commande WHERE rowid = OLD.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF OLD.targettype = 'commande' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."commande WHERE rowid = OLD.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF OLD.sourcetype = 'facture' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture WHERE rowid = OLD.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF OLD.targettype = 'facture' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture WHERE rowid = OLD.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF OLD.sourcetype = 'order_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."commande_fournisseur WHERE rowid = OLD.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF OLD.targettype = 'order_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."commande_fournisseur WHERE rowid = OLD.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
-                ."IF OLD.sourcetype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture_fourn WHERE rowid = OLD.fk_source AND COALESCE(fk_projet, 0) > 0; END IF; "
+            // Liaisons entre objets Dolibarr
+            'trg_an_el_ai' => "CREATE TRIGGER trg_an_el_ai AFTER INSERT ON ".$p."element_element FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (0); "
+                ."IF NEW.sourcetype = 'propal' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."propal WHERE rowid = NEW.fk_source; END IF; "
+                ."IF NEW.targettype = 'propal' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."propal WHERE rowid = NEW.fk_target; END IF; "
+                ."IF NEW.sourcetype = 'commande' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."commande WHERE rowid = NEW.fk_source; END IF; "
+                ."IF NEW.targettype = 'commande' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."commande WHERE rowid = NEW.fk_target; END IF; "
+                ."IF NEW.sourcetype = 'facture' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture WHERE rowid = NEW.fk_source; END IF; "
+                ."IF NEW.targettype = 'facture' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture WHERE rowid = NEW.fk_target; END IF; "
+                ."IF NEW.sourcetype = 'order_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."commande_fournisseur WHERE rowid = NEW.fk_source; END IF; "
+                ."IF NEW.targettype = 'order_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."commande_fournisseur WHERE rowid = NEW.fk_target; END IF; "
+                ."IF NEW.sourcetype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture_fourn WHERE rowid = NEW.fk_source; END IF; "
+                ."IF NEW.targettype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture_fourn WHERE rowid = NEW.fk_target; END IF; END",
+            'trg_an_el_ad' => "CREATE TRIGGER trg_an_el_ad AFTER DELETE ON ".$p."element_element FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) VALUES (0); "
+                ."IF OLD.sourcetype = 'propal' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."propal WHERE rowid = OLD.fk_source; END IF; "
+                ."IF OLD.targettype = 'propal' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."propal WHERE rowid = OLD.fk_target; END IF; "
+                ."IF OLD.sourcetype = 'commande' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."commande WHERE rowid = OLD.fk_source; END IF; "
+                ."IF OLD.targettype = 'commande' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."commande WHERE rowid = OLD.fk_target; END IF; "
+                ."IF OLD.sourcetype = 'facture' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture WHERE rowid = OLD.fk_source; END IF; "
+                ."IF OLD.targettype = 'facture' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture WHERE rowid = OLD.fk_target; END IF; "
+                ."IF OLD.sourcetype = 'order_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."commande_fournisseur WHERE rowid = OLD.fk_source; END IF; "
+                ."IF OLD.targettype = 'order_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."commande_fournisseur WHERE rowid = OLD.fk_target; END IF; "
+                ."IF OLD.sourcetype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture_fourn WHERE rowid = OLD.fk_source; END IF; "
                 ."IF OLD.targettype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture_fourn WHERE rowid = OLD.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
                 ."END",
         );

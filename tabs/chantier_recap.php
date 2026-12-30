@@ -99,6 +99,7 @@ print $analyse->renderMarketLotsHeader($market_values['lots'] ?? array(), $marke
 print load_fiche_titre($langs->trans('ChantierRecapTitle'), '', 'supplier_invoice');
 // Filtres période
 print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?id='.$id.'">';
+print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<div class="fichecenter">';
 print $langs->trans('RefMonthN').' : <input type="month" name="end_ym" value="'.dol_escape_htmltag($end_ym).'" class="flat"> ';
 print '<span class="marginleftonly">'.$langs->trans('FoldablePrevMonths').' : </span>';
@@ -115,7 +116,7 @@ $renderHoursAndCostRows = static function (array $h_bucket, array $months, float
 
     print '<tr class="oddeven">';
     print '<td'.$pad.'><strong>'.$langs->trans('RowSumHours').'</strong></td>';
-    print '<td class="right opacitymedium">-</td><td class="right opacitymedium">-</td><td class="right opacitymedium">-</td>';
+    print '<td class="right opacitymedium">-</td><td class="right opacitymedium">-</td><td class="right opacitymedium">-</td><td class="right opacitymedium">-</td>';
     print '<td class="right" style="background-color:#f9f9f9;"><strong>'.$fmtCell((float) $h_bucket['cumul_total']).'</strong></td>';
     foreach ($months as $idx => $ym) {
         $h_val = (float) ($h_bucket['months'][$ym] ?? 0.0);
@@ -123,12 +124,12 @@ $renderHoursAndCostRows = static function (array $h_bucket, array $months, float
         $stl   = ($idx === 0) ? '' : ' style="display:none;"';
         print '<td class="'.$cls.'"'.$stl.'>'.$fmtCell($h_val).'</td>';
     }
-    print '<td class="right">'.$fmtCell((float) $h_bucket['avant_debut']).'</td>';
+    print '<td class="right ac-col-prev-month" style="display:none;">'.$fmtCell((float) $h_bucket['avant_debut']).'</td>';
     print '<td class="right" style="background-color:#e9ecef; color:#555;">-</td></tr>';
 
     print '<tr class="oddeven">';
     print '<td'.$pad.'><strong>'.$langs->trans('RowLaborCost').'</strong> <span class="opacitymedium small">('.price($cout_horaire).' €/h)</span></td>';
-    print '<td class="right opacitymedium">-</td><td class="right opacitymedium">-</td><td class="right opacitymedium">-</td>';
+    print '<td class="right opacitymedium">-</td><td class="right opacitymedium">-</td><td class="right opacitymedium">-</td><td class="right opacitymedium">-</td>';
     print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price(((float) $h_bucket['cumul_total']) * $cout_horaire).' €</strong></td>';
     foreach ($months as $idx => $ym) {
         $h_val = (float) ($h_bucket['months'][$ym] ?? 0.0);
@@ -136,7 +137,7 @@ $renderHoursAndCostRows = static function (array $h_bucket, array $months, float
         $stl   = ($idx === 0) ? '' : ' style="display:none;"';
         print '<td class="'.$cls.'"'.$stl.'>'.price($h_val * $cout_horaire).' €</td>';
     }
-    print '<td class="right">'.price(((float) $h_bucket['avant_debut']) * $cout_horaire).' €</td>';
+    print '<td class="right ac-col-prev-month" style="display:none;">'.price(((float) $h_bucket['avant_debut']) * $cout_horaire).' €</td>';
     print '<td class="right" style="background-color:#e9ecef; color:#555;">-</td></tr>';
 };
 
@@ -147,26 +148,25 @@ print '<input type="hidden" name="action" value="save_all">';
 print '<input type="hidden" name="end_ym" value="'.dol_escape_htmltag($end_ym).'">';
 print '<input type="hidden" name="nb_prev_months" value="'.$nb_prev_months.'">';
 
-$colspan  = 7 + count($months);
+$colspan  = 8 + count($months);
 $url_ajax = dol_buildpath('/analysechantier/ajax/controle_details.php', 1);
 
 print '<div class="div-table-responsive"><table class="tagtable liste" data-ajax-url="'.$url_ajax.'">';
 
+// Bouton '+' au-dessus de "Cumul tous les mois" (6e colonne)
 print '<tr class="liste_titre"><th colspan="5"></th><th class="right">';
-if ($nb_prev_months > 0) {
-    print '<a href="#" id="ac-toggle-months" data-expanded="0" class="badge badge-status4" style="font-size:13px; text-decoration:none;">+</a>';
-}
-print '</th>';
+print '<a href="#" id="ac-toggle-months" data-expanded="0" class="badge badge-status4" style="font-size:13px; text-decoration:none;">+</a>';
+print '</th><th></th>';
 for ($i = 1; $i < count($months); $i++) { print '<th class="ac-col-prev-month" style="display:none;"></th>'; }
-print '<th colspan="2"></th></tr>';
+print '<th class="ac-col-prev-month" style="display:none;"></th><th></th></tr>';
 
 print '<tr class="liste_titre">';
-print '<th>'.$langs->trans('RubricCol').'</th><th class="right">'.$langs->trans('ColBudgetDebours').'</th><th class="right">'.$langs->trans('ColUnusedDeposit').'</th><th class="right">'.$langs->trans('ColDraftInvoices').'</th><th class="right">'.$langs->trans('ColAllMonthsCumul').'</th>';
+print '<th>'.$langs->trans('RubricCol').'</th><th class="right">'.$langs->trans('ColBudgetDebours').'</th><th class="right">'.$langs->trans('SupplierOrders').'</th><th class="right">'.$langs->trans('ColUnusedDeposit').'</th><th class="right">'.$langs->trans('ColDraftInvoices').'</th><th class="right">'.$langs->trans('ColAllMonthsCumul').'</th>';
 foreach ($months as $idx => $ym) {
     if ($idx === 0) { print '<th class="right">'.$ym.'<br><span class="opacitymedium small">(n)</span></th>'; }
     else { print '<th class="right ac-col-prev-month" style="display:none;">'.$ym.'<br><span class="opacitymedium small">(n-'.$idx.')</span></th>'; }
 }
-print '<th class="right">'.$langs->trans('ColUntilProjectStart').'</th><th class="right">'.$langs->trans('ColToBeDone').'</th></tr>';
+print '<th class="right ac-col-prev-month" style="display:none;">'.$langs->trans('ColUntilProjectStart').'</th><th class="right">'.$langs->trans('ColToBeDone').'</th></tr>';
 
 // BLOC 1 : COMPLET
 print '<tr class="liste_titre" style="background-color:#eef4fa;"><td colspan="'.$colspan.'"><strong>'.$langs->trans('BlockComplete').'</strong></td></tr>';
@@ -193,7 +193,7 @@ if (empty($catalog[0])) {
             $tt_attrs = $has_val ? ' data-tt-type="'.dol_escape_htmltag($is_cie ? 'cie' : 'disp_faf_prod_'.$pkey).'" data-tt-title="'.dol_escape_htmltag($is_cie ? 'CIE' : 'FAF : '.$plabel).'" data-tt-projet="'.((int) $id).'" data-tt-mois="'.dol_escape_htmltag($ym).'"' : '';
             print '<td class="'.$cls.'"'.($stl !== '' ? ' style="'.$stl.'"' : '').$tt_attrs.'>'.price($mval).' €</td>';
         }
-        print '<td class="right">'.price($r['avant_debut']).' €</td>';
+        print '<td class="right ac-col-prev-month" style="display:none;">'.price($r['avant_debut']).' €</td>';
         print '<td class="right" style="background-color:#e9ecef; color:#555;"><strong>'.price($r['raf']).' €</strong></td></tr>';
     }
 }
@@ -317,7 +317,7 @@ foreach ($tasks_list as $tid => $tlabel) {
                 $tt_attrs = $has_val ? ' data-tt-type="'.dol_escape_htmltag($is_cie ? 'cie' : 'disp_faf_prod_'.$pkey).'" data-tt-title="'.dol_escape_htmltag($is_cie ? 'CIE' : 'FAF : '.$plabel).'" data-tt-projet="'.((int) $id).'" data-tt-mois="'.dol_escape_htmltag($ym).'" data-tt-task="'.((int) $tid).'"' : '';
                 print '<td class="'.$cls.'"'.($stl !== '' ? ' style="'.$stl.'"' : '').$tt_attrs.'>'.price($mval).' €</td>';
             }
-            print '<td class="right">'.price($r['avant_debut']).' €</td>';
+            print '<td class="right ac-col-prev-month" style="display:none;">'.price($r['avant_debut']).' €</td>';
             if ($can_write) {
                 $val_str = ($r['raf'] != 0) ? price2num($r['raf']) : '';
                 print '<td class="right"><input type="number" step="any" name="raf['.$tid.']['.dol_escape_htmltag($pkey).']" value="'.$val_str.'" placeholder="0,00" class="flat width100 right"> €</td>';

@@ -35,10 +35,25 @@ jQuery(document).ready(function($) {
                     break;
                 }
             }
-            $tr.find('select.' + targetSelectClass).val(val).trigger('change');
+            $tr.find('select.' + targetSelectClass).val(val).trigger('change.select2');
             $tr = $tr.next('tr');
         }
     }
+
+    // Affectation en masse Tâche / ST sur tout un devis
+    $(document).on('change', 'select.ac-bulk-propal-select', function() {
+        var val = $(this).val();
+        if (!val || val === '0') return;
+        var pid = $(this).attr('data-propal-id');
+        $('.ac-propal-table[data-propal-id="' + pid + '"] select.ac-line-task-select').val(val).trigger('change.select2');
+    });
+
+    $(document).on('change', 'select.ac-bulk-propal-st-select', function() {
+        var val = $(this).val();
+        if (!val || val === '0') return;
+        var pid = $(this).attr('data-propal-id');
+        $('.ac-propal-table[data-propal-id="' + pid + '"] select.ac-line-st-select').val(val).trigger('change.select2');
+    });
 
     // Clone propre d'un <select> sans résidus Select2 pour le bandeau sticky de section
     function cloneCleanSelect($origSelect, extraClass) {
@@ -54,6 +69,7 @@ jQuery(document).ready(function($) {
         $clone.val('0');
         return $clone.prop('outerHTML');
     }
+
     // Ajoute le bandeau sticky de section (Titre + Sélecteur Tâche + Sélecteur ST)
     $('.ac-quote-wrapper').each(function() {
         var $wrap = $(this);
@@ -72,7 +88,6 @@ jQuery(document).ready(function($) {
             $head.append(barHtml);
         }
     });
-
     function getDolibarrHeaderBottom() {
         var bottom = ($('#id-top').length > 0) ? ($('#id-top')[0].getBoundingClientRect().bottom || 0) : 0;
         var $tabs = $('div.tabs').first();
@@ -152,25 +167,6 @@ jQuery(document).ready(function($) {
     $(window).add('#id-right').on('scroll resize', syncStickyQuoteHeaders);
     document.addEventListener('scroll', syncStickyQuoteHeaders, true);
     syncStickyQuoteHeaders();
-
-    // Affectation en masse Tâche / ST sur tout un devis
-    $(document).on('change', 'select.ac-bulk-propal-select', function() {
-        var val = $(this).val();
-        if (!val || val === '0') return;
-        var pid = $(this).attr('data-propal-id');
-        $('.ac-propal-table[data-propal-id="' + pid + '"] select.ac-line-task-select').each(function() {
-            $(this).val(val).trigger('change');
-        });
-    });
-
-    $(document).on('change', 'select.ac-bulk-propal-st-select', function() {
-        var val = $(this).val();
-        if (!val || val === '0') return;
-        var pid = $(this).attr('data-propal-id');
-        $('.ac-propal-table[data-propal-id="' + pid + '"] select.ac-line-st-select').each(function() {
-            $(this).val(val).trigger('change');
-        });
-    });
 
     // Affectation en masse Tâche / ST sur une section (depuis la ligne de titre ou le bandeau sticky)
     $(document).on('change', 'select.ac-bulk-section-select, select.ac-sticky-section-select', function() {

@@ -11,7 +11,8 @@ require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
 require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.facture.class.php';
 require_once dol_buildpath('/analysechantier/class/analysechantier.class.php', 0);
 
-if (!$user->hasRight('projet', 'lire')) {
+// En-tête des droits (remplace les lignes 14-25) :
+if (!$user->hasRight('projet', 'lire') || !$user->hasRight('analysechantier', 'project', 'read')) {
     accessforbidden();
 }
 
@@ -22,7 +23,8 @@ $ref             = GETPOST('ref', 'alpha');
 $action          = GETPOST('action', 'aZ09');
 $socid_filter    = GETPOSTINT('socid_filter');
 $only_unassigned = GETPOSTINT('only_unassigned');
-$can_write       = ($user->admin || $user->hasRight('projet', 'creer'));
+$can_write       = $user->hasRight('analysechantier', 'project', 'write');
+$can_create_task = ($user->admin || $user->hasRight('projet', 'creer'));
 
 $object = new Project($db);
 if ($id > 0 || !empty($ref)) {
@@ -265,7 +267,7 @@ if (empty($invoices)) {
     print '</form>';
 }
 
-if ($can_write) {
+if ($can_create_task) {
     $def_start = dol_now();
     $def_end   = dol_time_plus_duree($def_start, 1, 'm');
 

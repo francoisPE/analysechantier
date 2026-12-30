@@ -87,18 +87,18 @@ class AnalyseChantier
 
     public function getSeuilEcart(): float
     {
-        return (float) price2num(getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART', '0.01'));
+        return (float) price2num(getDolGlobalString('ANALYSECHANTIER_SEUIL_ECART', '0.10'));
     }
 
     public function getCoutHoraireMoyen(): float
     {
-        return (float) price2num(getDolGlobalString('ANALYSECHANTIER_COUTHORAIREMOYEN', '45'));
+        return (float) price2num(getDolGlobalString('ANALYSECHANTIER_COUTHORAIREMOYEN', '30'));
     }
 
     public function getHeuresParJour(): float
     {
-        $val = (float) price2num(getDolGlobalString('ANALYSECHANTIER_HEURE_JOUR', '7'));
-        return ($val > 0.0) ? $val : 7.0;
+        $val = (float) price2num(getDolGlobalString('ANALYSECHANTIER_HEURE_JOUR', '7.8'));
+        return ($val > 0.0) ? $val : 7.8;
     }
 
     public function matchAccountPattern(string $account_number, string $patterns_csv): bool

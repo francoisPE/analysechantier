@@ -10,16 +10,18 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/project.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
 require_once dol_buildpath('/analysechantier/class/analysechantier.class.php', 0);
 
-if (!$user->hasRight('projet', 'lire')) {
+// En-tête des droits (remplace les lignes 13-22) :
+if (!$user->hasRight('projet', 'lire') || !$user->hasRight('analysechantier', 'project', 'read')) {
     accessforbidden();
 }
 
 $langs->loadLangs(array("projects", "propal", "companies", "products", "analysechantier@analysechantier"));
 
-$id        = GETPOSTINT('id');
-$ref       = GETPOST('ref', 'alpha');
-$action    = GETPOST('action', 'aZ09');
-$can_write = ($user->admin || $user->hasRight('projet', 'creer'));
+$id              = GETPOSTINT('id');
+$ref             = GETPOST('ref', 'alpha');
+$action          = GETPOST('action', 'aZ09');
+$can_write       = $user->hasRight('analysechantier', 'project', 'write');
+$can_create_task = ($user->admin || $user->hasRight('projet', 'creer'));
 
 $object = new Project($db);
 if ($id > 0 || !empty($ref)) {
@@ -33,7 +35,7 @@ if (empty($object->id)) {
 $analyse = new AnalyseChantier($db);
 $form    = new Form($db);
 
-if ($action === 'create_task' && $can_write) {
+if ($action === 'create_task' && $can_create_task) {
     $task_label = trim(GETPOST('new_task_label', 'alphanohtml'));
     $task_ref   = trim(GETPOST('new_task_ref', 'alpha'));
     $date_start = dol_mktime(0, 0, 0, GETPOSTINT('task_startmonth'), GETPOSTINT('task_startday'), GETPOSTINT('task_startyear'));
@@ -244,7 +246,7 @@ if (empty($propals)) {
     print '</form>';
 }
 
-if ($can_write) {
+if ($can_create_task) {
     $def_start = dol_now();
     $def_end   = dol_time_plus_duree($def_start, 1, 'm');
 
