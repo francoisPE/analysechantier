@@ -52,7 +52,8 @@ llxHeader('', $langs->trans("OrphelinsHorsDevis"));
 print load_fiche_titre($langs->trans("OrphansPageTitle"), '', 'warning');
 print '<div class="opacitymedium" style="margin-bottom:12px;">'.$langs->trans("OrphansPageHelp").'</div>';
 
-print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
+$form_action = $_SERVER["PHP_SELF"].($project_id > 0 ? '?id='.$project_id : '');
+print '<form method="POST" action="'.$form_action.'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="save_orphans">';
 
@@ -124,7 +125,7 @@ if (empty($faf_list)) {
         print '<td>'.dol_htmlentitiesbr(dol_trunc($l->description, 120)).'</td>';
         print '<td class="right"><strong>'.price($l->total_ht).' €</strong></td>';
         print '<td>';
-        if ($pid > 0 && $can_edit_faf))
+        if ($pid > 0 && $can_edit_faf) {
             print $form->selectarray('faf_linktask['.$l->fafdet.']', $getTasksForProj($pid), 0, 0, 0, 0, '', 0, 0, 0, '', 'minwidth200 maxwidth350');
         } else {
             print '<span class="opacitymedium">-</span>';

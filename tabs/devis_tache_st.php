@@ -280,20 +280,25 @@ if (empty($propals)) {
     print '</form>';
 }
 
-if ($can_create_task) {
-    $def_start = dol_now();
-    $def_end   = dol_time_plus_duree($def_start, 1, 'm');
-
+$show_save_btn = ($can_write && $has_any_form_data);
+if ($can_create_task || $show_save_btn) {
     print '<div style="position:fixed; bottom:14px; right:18px; z-index:200; display:flex; align-items:center; gap:10px;">';
-    print '<button type="button" id="ac-toggle-quicktask-btn" class="button" style="background:#b30000 !important; border-color:#8f0000 !important; color:#ffffff !important; box-shadow:0 3px 10px rgba(0,0,0,0.22); border-radius:20px; padding:8px 16px;">';
-    print '<span class="fas fa-plus-circle paddingright"></span>'.$langs->trans('QuickCreateTaskTitle');
-    print '</button>';
-    if (!empty($propals)) {
+    if ($can_create_task) {
+        print '<button type="button" id="ac-toggle-quicktask-btn" class="button" style="background:#b30000 !important; border-color:#8f0000 !important; color:#ffffff !important; box-shadow:0 3px 10px rgba(0,0,0,0.22); border-radius:20px; padding:8px 16px;">';
+        print '<span class="fas fa-plus-circle paddingright"></span>'.$langs->trans('QuickCreateTaskTitle');
+        print '</button>';
+    }
+    if ($show_save_btn) {
         print '<button type="submit" form="ac-save-links-form" class="button" style="background:#b30000 !important; border-color:#8f0000 !important; color:#ffffff !important; box-shadow:0 3px 10px rgba(0,0,0,0.22); border-radius:20px; padding:8px 18px;">';
         print '<span class="fas fa-save paddingright"></span>'.dol_escape_htmltag($langs->trans('SaveLinksButton'));
         print '</button>';
     }
     print '</div>';
+}
+
+if ($can_create_task) {
+    $def_start = dol_now();
+    $def_end   = dol_time_plus_duree($def_start, 1, 'm');
 
     print '<div id="ac-quicktask-drawer" style="display:none; position:fixed; bottom:58px; right:18px; z-index:201; width:380px; max-width:92vw; background:#ffffff; border:1px solid #c5cdd6; border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,0.22); padding:14px;">';
     print '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #eee; padding-bottom:6px;">';
