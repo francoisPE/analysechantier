@@ -84,9 +84,10 @@ if ($step === 'header') {
     print '<div class="div-table-responsive">';
     print '<table class="tagtable liste" id="ac-proj-table-'.$pid.'" data-projet-id="'.$pid.'" data-ajax-url="'.$url_ajax.'">';
     print '<thead>';
-    print '<tr class="liste_titre"><th></th><th colspan="12" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSalesFac').'</th><th colspan="3" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSpecialsSit').'</th><th colspan="5" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupPurchasesFaf').'</th></tr>';
+    print '<tr class="liste_titre"><th></th><th colspan="13" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSalesFac').'</th><th colspan="3" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupSpecialsSit').'</th><th colspan="5" class="center" style="border-left:1px solid #ccc;">'.$langs->trans('GroupPurchasesFaf').'</th></tr>';
     print '<tr class="liste_titre"><th>'.$langs->trans('Month').'</th>';
     print '<th class="right" data-tt-type="disp_fac" style="border-left:1px solid #ccc;">'.$langs->trans('ColFacByDev').'</th>';
+    print '<th class="right">Avancement</th>';
     print '<th class="right" data-tt-type="cotraitance_fac">'.$langs->trans('ColCotraitanceFac').'</th>';
     print '<th class="right" data-tt-type="cotraitance">'.$langs->trans('ColCotraitanceFaf').'</th>';
     print '<th class="right" data-tt-type="penalite">'.$langs->trans('ColPenalties').'</th>';
@@ -133,10 +134,30 @@ if ($step === 'row') {
     $faf_br_html = (abs((float) ($m['tab_faf_brouillon'] ?? 0.0)) >= 0.005)
         ? '<br><span class="opacitymedium small"><em>+ '.price((float) $m['tab_faf_brouillon']).' € (brouillon)</em></span>'
         : '';
+    $prog_cell_html = '<span class="opacitymedium">-</span>';
+    $tot_marc       = 0.0;
+    if ($project_id > 0) {
+        $p_prog = new Project($db);
+        if ($p_prog->fetch($project_id) > 0) {
+            $mv_p     = $analyse->calcul->computeProjectMarketValues($p_prog);
+            $tot_marc = (float) ($mv_p['totals']['grand_total_ht'] ?? 0.0);
+            $bd_p     = $analyse->calcul->getProjectDispFacBreakdown($p_prog, $mv_p['lots'] ?? array());
+            $cum_disp = 0.0;
+            foreach ($bd_p['disp_by_month'] as $k_ym => $v_disp) {
+                if ((string) $k_ym <= $ym) { $cum_disp += (float) $v_disp; }
+            }
+            if ($tot_marc > 0.0) {
+                $m_pct = round((((float) $m['disp_fac']) / $tot_marc) * 100.0, 1);
+                $c_pct = round(($cum_disp / $tot_marc) * 100.0, 1);
+                $prog_cell_html = '<strong>'.price($m_pct).' %</strong><br><span class="opacitymedium small">Cumul : '.price($c_pct).' %</span>';
+            }
+        }
+    }
 
     ob_start();
     print '<tr class="oddeven"><td data-ym="'.dol_escape_htmltag($ym).'"><strong>'.dol_escape_htmltag($ym).'</strong></td>';
     print '<td class="right" style="border-left:1px solid #eee;">'.price($m['disp_fac']).' €</td>';
+    print '<td class="right nowraponall" data-market-ht="'.((float) ($tot_marc ?? 0.0)).'">'.$prog_cell_html.'</td>';
     print '<td class="right">'.price($m['cotraitance_fac']).' €</td>';
     print '<td class="right">'.price($m['cotraitance']).' €</td>';
     print '<td class="right">'.price($m['penalite']).' €</td>';

@@ -87,7 +87,6 @@ class AnalyseChantierCalcul
     }
 
     /** @return array{mode: string, lots: array<int, array<string, mixed>>, totals: array<string, mixed>} */
-    /** @return array{mode: string, lots: array<int, array<string, mixed>>, totals: array<string, mixed>} */
     public function computeProjectMarketValues(Project $proj): array
     {
         require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
@@ -96,6 +95,16 @@ class AnalyseChantierCalcul
 
         $cat   = $this->parent->categorie;
         $seuil = $this->parent->getSeuilEcart();
+
+        $makeItem = static function (object $doc, float $ht, string $suffix = '', string $badge = ''): array {
+            return array(
+                'id'         => (int) $doc->id,
+                'ref'        => (string) $doc->ref.$suffix,
+                'ref_client' => trim((string) ($doc->ref_client ?? '')),
+                'ht'         => $ht,
+                'badge'      => $badge,
+            );
+        };
 
         $commandes      = array();
         $draft_os_items = array();
@@ -109,12 +118,7 @@ class AnalyseChantierCalcul
                 } elseif ((int) $c->statut === 0) {
                     $amt = $cat->calcDocumentNetMarketHT($c, false);
                     $draft_os_ht += $amt;
-                    $draft_os_items[(int) $c->id] = array(
-                        'id'    => (int) $c->id,
-                        'ref'   => (string) $c->ref,
-                        'ht'    => $amt,
-                        'badge' => 'Brouillon',
-                    );
+                    $draft_os_items[(int) $c->id] = $makeItem($c, $amt, '', 'Brouillon');
                 }
             }
         }
@@ -138,12 +142,7 @@ class AnalyseChantierCalcul
                     $is_sit = ((int) $f->type === Facture::TYPE_SITUATION);
                     $amt    = $cat->calcDocumentNetMarketHT($f, $is_sit);
                     $draft_fac_ht += $amt;
-                    $draft_fac_items[(int) $f->id] = array(
-                        'id'    => (int) $f->id,
-                        'ref'   => (string) $f->ref.($is_sit ? ' (100%)' : ''),
-                        'ht'    => $amt,
-                        'badge' => 'Brouillon',
-                    );
+                    $draft_fac_items[(int) $f->id] = $makeItem($f, $amt, $is_sit ? ' (100%)' : '', 'Brouillon');
                 }
             }
         }
@@ -160,12 +159,7 @@ class AnalyseChantierCalcul
                 } elseif (in_array($st, array(Propal::STATUS_DRAFT, Propal::STATUS_VALIDATED), true)) {
                     $amt = $cat->calcDocumentNetMarketHT($prop, false);
                     $pending_devis_ht += $amt;
-                    $pending_devis_items[(int) $prop->id] = array(
-                        'id'    => (int) $prop->id,
-                        'ref'   => (string) $prop->ref,
-                        'ht'    => $amt,
-                        'badge' => ($st === Propal::STATUS_DRAFT) ? 'Brouillon' : 'Ouvert',
-                    );
+                    $pending_devis_items[(int) $prop->id] = $makeItem($prop, $amt, '', ($st === Propal::STATUS_DRAFT) ? 'Brouillon' : 'Ouvert');
                 }
             }
         }
@@ -184,7 +178,7 @@ class AnalyseChantierCalcul
             foreach ($signed_propals as $prop) {
                 $amt = $cat->calcDocumentNetMarketHT($prop, false);
                 $devis_ht += $amt;
-                $devis_items[(int) $prop->id] = array('id' => (int) $prop->id, 'ref' => (string) $prop->ref, 'ht' => $amt);
+                $devis_items[(int) $prop->id] = $makeItem($prop, $amt);
             }
 
             $fac_100   = 0.0;
@@ -193,13 +187,13 @@ class AnalyseChantierCalcul
                 foreach ($last_sit_by_cycle as $sf) {
                     $amt = $cat->calcDocumentNetMarketHT($sf, true);
                     $fac_100 += $amt;
-                    $fac_items[(int) $sf->id] = array('id' => (int) $sf->id, 'ref' => (string) $sf->ref.' (100%)', 'ht' => $amt);
+                    $fac_items[(int) $sf->id] = $makeItem($sf, $amt, ' (100%)');
                 }
             } else {
                 foreach ($all_facs as $af) {
                     $amt = $cat->calcDocumentNetMarketHT($af, false);
                     $fac_100 += $amt;
-                    $fac_items[(int) $af->id] = array('id' => (int) $af->id, 'ref' => (string) $af->ref, 'ht' => $amt);
+                    $fac_items[(int) $af->id] = $makeItem($af, $amt);
                 }
             }
 
@@ -232,7 +226,7 @@ class AnalyseChantierCalcul
                 $lots_map[$lot_name] = array('cycle_ref' => $lot_name, 'devis_items' => array(), 'os_items' => array(), 'fac_items' => array(), 'devis_ht' => 0.0, 'os_ht' => 0.0, 'fac_ht' => 0.0, 'cycles' => array());
             }
             $os_amt = $cat->calcDocumentNetMarketHT($cde, false);
-            $lots_map[$lot_name]['os_items'][(int) $cde->id] = array('id' => (int) $cde->id, 'ref' => (string) $cde->ref, 'ht' => $os_amt);
+            $lots_map[$lot_name]['os_items'][(int) $cde->id] = $makeItem($cde, $os_amt);
             $lots_map[$lot_name]['os_ht'] += $os_amt;
 
             $cde->fetchObjectLinked();
@@ -244,7 +238,7 @@ class AnalyseChantierCalcul
                 }
                 if ($propal_objs[$pid_p] !== null && !isset($lots_map[$lot_name]['devis_items'][$pid_p])) {
                     $d_amt = $cat->calcDocumentNetMarketHT($propal_objs[$pid_p], false);
-                    $lots_map[$lot_name]['devis_items'][$pid_p] = array('id' => $pid_p, 'ref' => (string) $propal_objs[$pid_p]->ref, 'ht' => $d_amt);
+                    $lots_map[$lot_name]['devis_items'][$pid_p] = $makeItem($propal_objs[$pid_p], $d_amt);
                     $lots_map[$lot_name]['devis_ht'] += $d_amt;
                 }
             }
@@ -269,19 +263,19 @@ class AnalyseChantierCalcul
                     if (isset($last_sit_by_cycle[$cyc])) {
                         $sf    = $last_sit_by_cycle[$cyc];
                         $f_amt = $cat->calcDocumentNetMarketHT($sf, true);
-                        $ldata['fac_items'][(int) $sf->id] = array('id' => (int) $sf->id, 'ref' => (string) $sf->ref.' (100%)', 'ht' => $f_amt);
+                        $ldata['fac_items'][(int) $sf->id] = $makeItem($sf, $f_amt, ' (100%)');
                         $fac_100 += $f_amt;
                     }
                 }
                 foreach (($std_facs_by_lot[$lot_name] ?? array()) as $stdf) {
                     if ((int) $stdf->type === Facture::TYPE_STANDARD) {
-                        $std_fac_warnings[] = array('id' => (int) $stdf->id, 'ref' => (string) $stdf->ref, 'ht' => $cat->calcDocumentNetMarketHT($stdf, false));
+                        $std_fac_warnings[] = $makeItem($stdf, $cat->calcDocumentNetMarketHT($stdf, false));
                     }
                 }
             } else {
                 foreach (($std_facs_by_lot[$lot_name] ?? array()) as $stdf) {
                     $f_amt = $cat->calcDocumentNetMarketHT($stdf, false);
-                    $ldata['fac_items'][(int) $stdf->id] = array('id' => (int) $stdf->id, 'ref' => (string) $stdf->ref, 'ht' => $f_amt);
+                    $ldata['fac_items'][(int) $stdf->id] = $makeItem($stdf, $f_amt);
                     $fac_100 += $f_amt;
                 }
             }
@@ -323,19 +317,92 @@ class AnalyseChantierCalcul
         $totals['ecart_devis_os']   = round($totals['devis_ht'] - $totals['os_ht'], 2);
         $totals['grand_total_ht']   = round($totals['os_ht'], 2);
 
+        $disp_bd = $this->getProjectDispFacBreakdown($proj, $lots);
+        foreach ($lots as &$lot_ref) {
+            $lname   = (string) $lot_ref['cycle_ref'];
+            $df_lot  = (float) ($disp_bd['disp_by_lot'][$lname] ?? 0.0);
+            $ret_lot = (float) ($lot_ref['retained'] ?? 0.0);
+            $lot_ref['disp_fac_ht']  = $df_lot;
+            $lot_ref['progress_pct'] = ($ret_lot > 0.0) ? round(($df_lot / $ret_lot) * 100.0, 1) : ($df_lot > 0.0 ? 100.0 : 0.0);
+        }
+        unset($lot_ref);
+
         return array('mode' => 'os', 'lots' => $lots, 'totals' => $totals);
     }
 
-    /** @return array{label: string, badge: string, pct: float} */
-    public function classifyProjectProgress(Project $proj): array
+    /** @return array{disp_total: float, disp_by_month: array<string, float>, disp_by_lot: array<string, float>} */
+    public function getProjectDispFacBreakdown(Project $proj, array $lots = array()): array
     {
-        $mv       = $this->computeProjectMarketValues($proj);
-        $tot_marc = (float) $mv['totals']['grand_total_ht'];
-        $tot_fac  = (float) $mv['totals']['fac_ht'];
-        if ($tot_marc <= 0.0 && $tot_fac <= 0.0) {
+        global $conf;
+        $pid = (int) $proj->id;
+        if ($pid <= 0) {
+            return array('disp_total' => 0.0, 'disp_by_month' => array(), 'disp_by_lot' => array());
+        }
+
+        $fac_to_lot = array();
+        $cyc_to_lot = array();
+        $os_to_lot  = array();
+        foreach ($lots as $lot) {
+            $lname = (string) ($lot['cycle_ref'] ?? '');
+            if ($lname === '') { continue; }
+            foreach (($lot['fac_items'] ?? array()) as $fi) { $fac_to_lot[(int) $fi['id']] = $lname; }
+            foreach (($lot['os_items'] ?? array()) as $oi) { $os_to_lot[(int) $oi['id']] = $lname; }
+        }
+
+        $sql_f = "SELECT f.rowid, f.situation_cycle_ref, ee.fk_source AS os_id FROM ".MAIN_DB_PREFIX."facture f "
+               . "LEFT JOIN ".MAIN_DB_PREFIX."element_element ee ON (ee.targettype = 'facture' AND ee.sourcetype = 'commande' AND ee.fk_target = f.rowid) "
+               . "WHERE f.entity = ".((int) $conf->entity)." AND f.fk_projet = ".$pid." AND f.fk_statut > 0 AND f.type != 3";
+        if (($res_f = $this->db->query($sql_f))) {
+            $rows_f = array();
+            while ($of = $this->db->fetch_object($res_f)) {
+                $rows_f[] = $of;
+                $cyc = trim((string) ($of->situation_cycle_ref ?? ''));
+                if ($cyc !== '' && isset($fac_to_lot[(int) $of->rowid])) { $cyc_to_lot[$cyc] = $fac_to_lot[(int) $of->rowid]; }
+            }
+            foreach ($rows_f as $of) {
+                $fid = (int) $of->rowid;
+                $cyc = trim((string) ($of->situation_cycle_ref ?? ''));
+                if ($cyc !== '' && isset($cyc_to_lot[$cyc])) { $fac_to_lot[$fid] = $cyc_to_lot[$cyc]; }
+                elseif (!empty($of->os_id) && isset($os_to_lot[(int) $of->os_id])) { $fac_to_lot[$fid] = $os_to_lot[(int) $of->os_id]; }
+            }
+        }
+
+        $disp_total    = 0.0;
+        $disp_by_month = array();
+        $disp_by_lot   = array();
+        $sql_c = "SELECT fac, facdet, fac_type, mois, account_number, is_same_tier, statut_lien, total_ht "
+               . "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE projet = ".$pid." AND entity = ".((int) $conf->entity);
+        if (($res_c = $this->db->query($sql_c))) {
+            while ($o = $this->db->fetch_object($res_c)) {
+                if ((int) $o->is_same_tier !== 1 || (string) $o->statut_lien === 'ORPHELIN') { continue; }
+                $acc = (string) $o->account_number;
+                if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
+                $net = $this->parent->getNetLineTotalHT((int) $o->facdet, (int) $o->fac_type, (float) $o->total_ht);
+                $ym  = (string) $o->mois;
+                $disp_total += $net;
+                $disp_by_month[$ym] = ($disp_by_month[$ym] ?? 0.0) + $net;
+                $lname = $fac_to_lot[(int) $o->fac] ?? '';
+                if ($lname !== '') { $disp_by_lot[$lname] = ($disp_by_lot[$lname] ?? 0.0) + $net; }
+            }
+        }
+
+        ksort($disp_by_month);
+        foreach ($disp_by_month as $k => $v) { $disp_by_month[$k] = round($v, 2); }
+        foreach ($disp_by_lot as $k => $v) { $disp_by_lot[$k] = round($v, 2); }
+        return array('disp_total' => round($disp_total, 2), 'disp_by_month' => $disp_by_month, 'disp_by_lot' => $disp_by_lot);
+    }
+
+    /** @return array{label: string, badge: string, pct: float} */
+    public function classifyProjectProgress(Project $proj, ?array $mv = null): array
+    {
+        $mv       = $mv ?? $this->computeProjectMarketValues($proj);
+        $tot_marc = (float) ($mv['totals']['grand_total_ht'] ?? 0.0);
+        $disp     = $this->getProjectDispFacBreakdown($proj, $mv['lots'] ?? array());
+        $tot_disp = (float) $disp['disp_total'];
+        if ($tot_marc <= 0.0 && $tot_disp <= 0.0) {
             return array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0);
         }
-        $pct = ($tot_marc > 0.0) ? round(($tot_fac / $tot_marc) * 100.0, 1) : 100.0;
+        $pct = ($tot_marc > 0.0) ? round(($tot_disp / $tot_marc) * 100.0, 1) : 100.0;
         if ($pct >= 100.0) { return array('label' => 'Terminé', 'badge' => 'badge-status6', 'pct' => $pct); }
         if ($pct >= 95.0)  { return array('label' => 'FAE', 'badge' => 'badge-status4', 'pct' => $pct); }
         if ($pct > 0.0)    { return array('label' => 'En cours', 'badge' => 'badge-status1', 'pct' => $pct); }

@@ -45,16 +45,20 @@ jQuery(document).ready(function($) {
         }
     }
 
-    function buildTotalFooter(totals, hasCompta) {
+    function buildTotalFooter(totals, hasCompta, marcHt) {
         var facBr = (Math.abs(totals.tab_fac_brouillon || 0) >= 0.005)
             ? '<br><span class="opacitymedium small"><em>+ ' + fmtEuro(totals.tab_fac_brouillon) + ' (brouillon)</em></span>'
             : '';
         var fafBr = (Math.abs(totals.tab_faf_brouillon || 0) >= 0.005)
             ? '<br><span class="opacitymedium small"><em>+ ' + fmtEuro(totals.tab_faf_brouillon) + ' (brouillon)</em></span>'
             : '';
+        var totPctHtml = (marcHt > 0)
+            ? '<strong>' + ((totals.disp_fac / marcHt) * 100).toFixed(1).replace('.', ',') + ' %</strong>'
+            : '<span class="opacitymedium">-</span>';
 
         var tr = '<tr class="liste_total"><td><strong>Total</strong></td>';
         tr += '<td class="right" style="border-left:1px solid #ccc;"><strong>' + fmtEuro(totals.disp_fac) + '</strong></td>';
+        tr += '<td class="right nowraponall">' + totPctHtml + '</td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.cotraitance_fac) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.cotraitance) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.penalite) + '</strong></td>';
@@ -156,7 +160,8 @@ jQuery(document).ready(function($) {
                         curHasPb = true;
                     }
                     if (item.isLast) {
-                        $('#ac-proj-table-' + pr.id + ' tfoot').html(buildTotalFooter(curTotals, hasCompta));
+                        var marcHt = parseFloat($('#ac-proj-table-' + pr.id + ' tbody td[data-market-ht]').first().attr('data-market-ht') || '0') || 0;
+                        $('#ac-proj-table-' + pr.id + ' tfoot').html(buildTotalFooter(curTotals, hasCompta, marcHt));
                         if (!showAll && !curHasPb) {
                             $('#ac-proj-block-' + pr.id).remove();
                             hidOkProj++;

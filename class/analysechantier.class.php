@@ -280,10 +280,14 @@ class AnalyseChantier
             $lines = array();
             foreach ($items as $it) {
                 $url   = $base_url.((int) $it['id']);
+                $rc    = trim((string) ($it['ref_client'] ?? ''));
+                $rc_html = ($rc !== '')
+                    ? ' <span class="opacitymedium">('.dol_escape_htmltag($rc).')</span>'
+                    : '';
                 $badge = !empty($it['badge'])
                     ? ' <span class="badge '.($it['badge'] === 'Ouvert' ? 'badge-status1' : 'badge-status0').'" style="font-size:0.85em;">'.dol_escape_htmltag((string) $it['badge']).'</span>'
                     : '';
-                $lines[] = '<a href="'.$url.'" target="_blank">'.dol_escape_htmltag((string) $it['ref']).'</a>'.$badge.' : '.price((float) $it['ht']).' €';
+                $lines[] = '<a href="'.$url.'" target="_blank">'.dol_escape_htmltag((string) $it['ref']).'</a>'.$rc_html.$badge.' : '.price((float) $it['ht']).' €';
             }
             $lines[] = '<div style="border-top:1px solid #d5dbe1; margin-top:3px; padding-top:2px;"><strong>Total : '.price($cell_total).' €</strong></div>';
             return implode('<br>', $lines);
@@ -338,6 +342,9 @@ class AnalyseChantier
         $nb_lots     = count($lots);
 
         foreach ($lots as $idx => $lot) {
+            $pct_lot       = (float) ($lot['progress_pct'] ?? 0.0);
+            $df_lot        = (float) ($lot['disp_fac_ht'] ?? 0.0);
+            $lot_prog_html = '<div style="margin-top:4px;"><span class="badge '.($pct_lot >= 100.0 ? 'badge-status6' : ($pct_lot >= 95.0 ? 'badge-status4' : ($pct_lot > 0.0 ? 'badge-status1' : 'badge-status0'))).'" title="FAC rattachées par dev : '.price($df_lot).' € / Marché : '.price((float) $lot['retained']).' €">Avancement : '.price($pct_lot).' %</span></div>';
             $ec_lot = (float) ($lot['ecart_ht'] ?? 0.0);
             $badge_lot = !empty($lot['is_ok']) ? '<span class="badge badge-status4">OK</span>' : '<span class="badge badge-status8">Écart '.price($ec_lot).' €</span>';
             $fac_cell_html = $renderDocItemsCell($lot['fac_items'] ?? array(), DOL_URL_ROOT.'/compta/facture/card.php?facid=', (float) ($lot['fac_ht'] ?? 0.0));
@@ -350,7 +357,7 @@ class AnalyseChantier
             }
 
             $html .= '<tr class="oddeven">';
-            $html .= '<td class="valigntop"><strong>'.dol_escape_htmltag((string) $lot['cycle_ref']).'</strong></td>';
+            $html .= '<td class="valigntop"><strong>'.dol_escape_htmltag((string) $lot['cycle_ref']).'</strong>'.$lot_prog_html.'</td>';
             if (!$use_rowspan) {
                 $html .= '<td class="valigntop">'.$renderDocItemsCell($lot['devis_items'] ?? array(), DOL_URL_ROOT.'/comm/propal/card.php?id=', (float) ($lot['devis_ht'] ?? 0.0)).'</td>';
             } elseif ($idx === 0) {

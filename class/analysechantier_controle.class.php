@@ -104,15 +104,8 @@ class AnalyseChantierControle
             if ($pid > 0) {
                 $proj_obj = new Project($this->db);
                 if ($proj_obj->fetch((int) $pid) > 0) {
-                    $mv       = $this->parent->calcul->computeProjectMarketValues($proj_obj);
-                    $tot_marc = (float) ($mv['totals']['grand_total_ht'] ?? 0.0);
-                    $tot_fac  = (float) ($mv['totals']['fac_ht'] ?? 0.0);
-                    if ($tot_marc > 0.0 || $tot_fac > 0.0) {
-                        $pct = ($tot_marc > 0.0) ? round(($tot_fac / $tot_marc) * 100.0, 1) : 100.0;
-                        if ($pct >= 100.0) { $st = array('label' => 'Terminé', 'badge' => 'badge-status6', 'pct' => $pct); }
-                        elseif ($pct >= 95.0) { $st = array('label' => 'FAE', 'badge' => 'badge-status4', 'pct' => $pct); }
-                        elseif ($pct > 0.0) { $st = array('label' => 'En cours', 'badge' => 'badge-status1', 'pct' => $pct); }
-                    }
+                    $mv = $this->parent->calcul->computeProjectMarketValues($proj_obj);
+                    $st = $this->parent->calcul->classifyProjectProgress($proj_obj, $mv);
                 }
             }
             if ($status_filter !== '' && $st['label'] !== $status_filter) {
