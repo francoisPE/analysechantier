@@ -87,6 +87,7 @@ class AnalyseChantierCalcul
     }
 
     /** @return array{mode: string, lots: array<int, array<string, mixed>>, totals: array<string, mixed>} */
+    /** @return array{mode: string, lots: array<int, array<string, mixed>>, totals: array<string, mixed>} */
     public function computeProjectMarketValues(Project $proj): array
     {
         require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
@@ -96,40 +97,94 @@ class AnalyseChantierCalcul
         $cat   = $this->parent->categorie;
         $seuil = $this->parent->getSeuilEcart();
 
-        $commandes = array();
+        $commandes      = array();
+        $draft_os_items = array();
+        $draft_os_ht    = 0.0;
         foreach (($proj->get_element_list('commande', 'commande') ?: array()) as $cid) {
             $c = new Commande($this->db);
-            if ($c->fetch((int) $cid) > 0 && (int) $c->statut > 0) {
-                $c->array_options['options_marche'] = $cat->getOsMarcheType((int) $c->id);
-                $commandes[(int) $c->id] = $c;
+            if ($c->fetch((int) $cid) > 0) {
+                if ((int) $c->statut > 0) {
+                    $c->array_options['options_marche'] = $cat->getOsMarcheType((int) $c->id);
+                    $commandes[(int) $c->id] = $c;
+                } elseif ((int) $c->statut === 0) {
+                    $amt = $cat->calcDocumentNetMarketHT($c, false);
+                    $draft_os_ht += $amt;
+                    $draft_os_items[(int) $c->id] = array(
+                        'id'    => (int) $c->id,
+                        'ref'   => (string) $c->ref,
+                        'ht'    => $amt,
+                        'badge' => 'Brouillon',
+                    );
+                }
             }
         }
 
         $last_sit_by_cycle = array();
         $all_facs          = array();
+        $draft_fac_items   = array();
+        $draft_fac_ht      = 0.0;
         foreach (($proj->get_element_list('facture', 'facture') ?: array()) as $fid) {
             $f = new Facture($this->db);
-            if ($f->fetch((int) $fid) > 0 && (int) $f->statut > 0 && (int) $f->type !== Facture::TYPE_DEPOSIT) {
-                $all_facs[(int) $f->id] = $f;
-                if ((int) $f->type === Facture::TYPE_SITUATION) {
-                    $cyc = trim((string) ($f->situation_cycle_ref ?? '')) ?: 'CYCLE_FAC_'.$f->id;
-                    if (!isset($last_sit_by_cycle[$cyc]) || $f->date > $last_sit_by_cycle[$cyc]->date || ($f->date === $last_sit_by_cycle[$cyc]->date && $f->id > $last_sit_by_cycle[$cyc]->id)) {
-                        $last_sit_by_cycle[$cyc] = $f;
+            if ($f->fetch((int) $fid) > 0 && (int) $f->type !== Facture::TYPE_DEPOSIT) {
+                if ((int) $f->statut > 0) {
+                    $all_facs[(int) $f->id] = $f;
+                    if ((int) $f->type === Facture::TYPE_SITUATION) {
+                        $cyc = trim((string) ($f->situation_cycle_ref ?? '')) ?: 'CYCLE_FAC_'.$f->id;
+                        if (!isset($last_sit_by_cycle[$cyc]) || $f->date > $last_sit_by_cycle[$cyc]->date || ($f->date === $last_sit_by_cycle[$cyc]->date && $f->id > $last_sit_by_cycle[$cyc]->id)) {
+                            $last_sit_by_cycle[$cyc] = $f;
+                        }
                     }
+                } elseif ((int) $f->statut === 0) {
+                    $is_sit = ((int) $f->type === Facture::TYPE_SITUATION);
+                    $amt    = $cat->calcDocumentNetMarketHT($f, $is_sit);
+                    $draft_fac_ht += $amt;
+                    $draft_fac_items[(int) $f->id] = array(
+                        'id'    => (int) $f->id,
+                        'ref'   => (string) $f->ref.($is_sit ? ' (100%)' : ''),
+                        'ht'    => $amt,
+                        'badge' => 'Brouillon',
+                    );
                 }
             }
         }
 
+        $pending_devis_items = array();
+        $pending_devis_ht    = 0.0;
+        $signed_propals      = array();
+        foreach (($proj->get_element_list('propal', 'propal') ?: array()) as $pid_prop) {
+            $prop = new Propal($this->db);
+            if ($prop->fetch((int) $pid_prop) > 0) {
+                $st = (int) $prop->statut;
+                if (in_array($st, array(Propal::STATUS_SIGNED, Propal::STATUS_BILLED), true)) {
+                    $signed_propals[(int) $prop->id] = $prop;
+                } elseif (in_array($st, array(Propal::STATUS_DRAFT, Propal::STATUS_VALIDATED), true)) {
+                    $amt = $cat->calcDocumentNetMarketHT($prop, false);
+                    $pending_devis_ht += $amt;
+                    $pending_devis_items[(int) $prop->id] = array(
+                        'id'    => (int) $prop->id,
+                        'ref'   => (string) $prop->ref,
+                        'ht'    => $amt,
+                        'badge' => ($st === Propal::STATUS_DRAFT) ? 'Brouillon' : 'Ouvert',
+                    );
+                }
+            }
+        }
+
+        $pending_docs = array(
+            'devis_items' => array_values($pending_devis_items),
+            'devis_ht'    => round($pending_devis_ht, 2),
+            'os_items'    => array_values($draft_os_items),
+            'os_ht'       => round($draft_os_ht, 2),
+            'fac_items'   => array_values($draft_fac_items),
+            'fac_ht'      => round($draft_fac_ht, 2),
+        );
         if (empty($commandes)) {
             $devis_ht    = 0.0;
             $devis_items = array();
-            foreach (($proj->get_element_list('propal', 'propal') ?: array()) as $pid_prop) {
-                $prop = new Propal($this->db);
-                if ($prop->fetch((int) $pid_prop) > 0 && in_array((int) $prop->statut, array(Propal::STATUS_SIGNED, Propal::STATUS_BILLED), true)) {
-                    $amt = $cat->calcDocumentNetMarketHT($prop, false);
-                    $devis_ht += $amt;
-                    $devis_items[(int) $prop->id] = array('id' => (int) $prop->id, 'ref' => (string) $prop->ref, 'ht' => $amt);
-                }
+            foreach ($signed_propals as $prop) {
+                $amt = $cat->calcDocumentNetMarketHT($prop, false);
+                $devis_ht += $amt;
+                $devis_items[(int) $prop->id] = array('id' => (int) $prop->id, 'ref' => (string) $prop->ref, 'ht' => $amt);
             }
 
             $fac_100   = 0.0;
@@ -150,9 +205,20 @@ class AnalyseChantierCalcul
 
             $devis_ht = round($devis_ht, 2);
             $fac_100  = round($fac_100, 2);
-            $totals   = array('devis_ht' => $devis_ht, 'devis_items' => array_values($devis_items), 'os_ht' => 0.0, 'fac_ht' => $fac_100, 'fac_items' => array_values($fac_items), 'ecart_devis_os' => round($devis_ht - $fac_100, 2), 'cotraitance_ht' => 0.0, 'grand_total_ht' => $devis_ht);
+            $totals   = array(
+                'devis_ht'       => $devis_ht,
+                'devis_items'    => array_values($devis_items),
+                'os_ht'          => 0.0,
+                'fac_ht'         => $fac_100,
+                'fac_items'      => array_values($fac_items),
+                'ecart_devis_os' => round($devis_ht - $fac_100, 2),
+                'cotraitance_ht' => 0.0,
+                'grand_total_ht' => $devis_ht,
+                'pending'        => $pending_docs,
+            );
             return array('mode' => 'devis_seul', 'lots' => array(), 'totals' => $totals);
         }
+
         uasort($commandes, static fn(Commande $a, Commande $b): int => ($a->date_commande <=> $b->date_commande) ?: strcmp((string) $a->ref, (string) $b->ref));
         $cat->resolveProjectOsLots($commandes);
 
@@ -193,9 +259,8 @@ class AnalyseChantierCalcul
                 }
             }
         }
-
         $lots   = array();
-        $totals = array('devis_ht' => 0.0, 'os_ht' => 0.0, 'fac_ht' => 0.0, 'ecart_devis_os' => 0.0, 'cotraitance_ht' => 0.0, 'grand_total_ht' => 0.0);
+        $totals = array('devis_ht' => 0.0, 'os_ht' => 0.0, 'fac_ht' => 0.0, 'ecart_devis_os' => 0.0, 'cotraitance_ht' => 0.0, 'grand_total_ht' => 0.0, 'pending' => $pending_docs);
         foreach ($lots_map as $lot_name => $ldata) {
             $fac_100          = 0.0;
             $std_fac_warnings = array();
@@ -232,11 +297,31 @@ class AnalyseChantierCalcul
         foreach ($propal_objs as $p_uniq) {
             if ($p_uniq !== null) { $totals['devis_ht'] += $cat->calcDocumentNetMarketHT($p_uniq, false); }
         }
-        $totals['devis_ht']       = round($totals['devis_ht'], 2);
-        $totals['os_ht']          = round($totals['os_ht'], 2);
-        $totals['fac_ht']         = round($totals['fac_ht'], 2);
-        $totals['ecart_devis_os'] = round($totals['devis_ht'] - $totals['os_ht'], 2);
-        $totals['grand_total_ht'] = round($totals['os_ht'], 2);
+
+        $unique_devis_items = array();
+        $devis_lot_count    = array();
+        foreach ($lots as $l_chk) {
+            foreach (($l_chk['devis_items'] ?? array()) as $di) {
+                $did = (int) $di['id'];
+                $unique_devis_items[$did] = $di;
+                $devis_lot_count[$did]    = ($devis_lot_count[$did] ?? 0) + 1;
+            }
+        }
+        $has_shared_devis = false;
+        foreach ($devis_lot_count as $cnt_l) {
+            if ($cnt_l > 1) {
+                $has_shared_devis = true;
+                break;
+            }
+        }
+
+        $totals['devis_items']      = array_values($unique_devis_items);
+        $totals['has_shared_devis'] = $has_shared_devis;
+        $totals['devis_ht']         = round($totals['devis_ht'], 2);
+        $totals['os_ht']            = round($totals['os_ht'], 2);
+        $totals['fac_ht']           = round($totals['fac_ht'], 2);
+        $totals['ecart_devis_os']   = round($totals['devis_ht'] - $totals['os_ht'], 2);
+        $totals['grand_total_ht']   = round($totals['os_ht'], 2);
 
         return array('mode' => 'os', 'lots' => $lots, 'totals' => $totals);
     }

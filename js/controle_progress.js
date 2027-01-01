@@ -27,7 +27,7 @@ jQuery(document).ready(function($) {
     var $res = $('#ac-results-container');
     var $sum = $('#ac-summary-box');
 
-    var colKeys = ['disp_fac', 'cotraitance_fac', 'cotraitance', 'penalite', 'cie', 'revision', 'autre_tiers', 'orph_fac', 'tab_fac', 'tab_fac_autre_tiers', 'cpt_fac', 'wec_fae', 'rg', 'prorata', 'disp_faf', 'orph_faf', 'tab_faf', 'cpt_faf'];
+    var colKeys = ['disp_fac', 'cotraitance_fac', 'cotraitance', 'penalite', 'cie', 'revision', 'autre_tiers', 'orph_fac', 'tab_fac', 'tab_fac_brouillon', 'tab_fac_autre_tiers', 'cpt_fac', 'wec_fae', 'rg', 'prorata', 'disp_faf', 'orph_faf', 'tab_faf', 'tab_faf_brouillon', 'cpt_faf'];
 
     function fmtEuro(val) {
         var n = Math.round((parseFloat(val) || 0) * 100) / 100;
@@ -46,6 +46,13 @@ jQuery(document).ready(function($) {
     }
 
     function buildTotalFooter(totals, hasCompta) {
+        var facBr = (Math.abs(totals.tab_fac_brouillon || 0) >= 0.005)
+            ? '<br><span class="opacitymedium small"><em>+ ' + fmtEuro(totals.tab_fac_brouillon) + ' (brouillon)</em></span>'
+            : '';
+        var fafBr = (Math.abs(totals.tab_faf_brouillon || 0) >= 0.005)
+            ? '<br><span class="opacitymedium small"><em>+ ' + fmtEuro(totals.tab_faf_brouillon) + ' (brouillon)</em></span>'
+            : '';
+
         var tr = '<tr class="liste_total"><td><strong>Total</strong></td>';
         tr += '<td class="right" style="border-left:1px solid #ccc;"><strong>' + fmtEuro(totals.disp_fac) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.cotraitance_fac) + '</strong></td>';
@@ -55,7 +62,7 @@ jQuery(document).ready(function($) {
         tr += '<td class="right"><strong>' + fmtEuro(totals.revision) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.autre_tiers) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.orph_fac) + '</strong></td>';
-        tr += '<td class="right" style="border-left:1px dashed #ccc;"><strong>' + fmtEuro(totals.tab_fac) + '</strong></td>';
+        tr += '<td class="right" style="border-left:1px dashed #ccc;"><strong>' + fmtEuro(totals.tab_fac) + '</strong>' + facBr + '</td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.tab_fac_autre_tiers) + '</strong></td>';
         tr += '<td class="right"><strong>' + (hasCompta ? fmtEuro(totals.cpt_fac) : '-') + '</strong></td><td></td>';
         tr += '<td class="right" style="border-left:1px solid #ccc;"><strong>' + fmtEuro(totals.wec_fae) + '</strong></td>';
@@ -63,7 +70,7 @@ jQuery(document).ready(function($) {
         tr += '<td class="right"><strong>' + fmtEuro(totals.prorata) + '</strong></td>';
         tr += '<td class="right" style="border-left:1px solid #ccc;"><strong>' + fmtEuro(totals.disp_faf) + '</strong></td>';
         tr += '<td class="right"><strong>' + fmtEuro(totals.orph_faf) + '</strong></td>';
-        tr += '<td class="right"><strong>' + fmtEuro(totals.tab_faf) + '</strong></td>';
+        tr += '<td class="right"><strong>' + fmtEuro(totals.tab_faf) + '</strong>' + fafBr + '</td>';
         tr += '<td class="right"><strong>' + (hasCompta ? fmtEuro(totals.cpt_faf) : '-') + '</strong></td><td></td></tr>';
         return tr;
     }

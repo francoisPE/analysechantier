@@ -136,6 +136,54 @@ print '</tr>';
 print '</table>';
 print '</form>';
 
+// =========================================================================
+// DIAGNOSTIC TRIGGERS & TABLES DE CACHE
+// =========================================================================
+$nb_triggers = 0;
+$res_trg = $db->query("SELECT COUNT(*) AS nb FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME LIKE 'trg_an_%'", 1);
+if ($res_trg && ($obj_t = $db->fetch_object($res_trg))) {
+    $nb_triggers = (int) $obj_t->nb;
+}
+
+$getTableCount = static function (DoliDB $db, string $table): int {
+    $r = $db->query("SELECT COUNT(*) AS nb FROM ".MAIN_DB_PREFIX.$table, 1);
+    return ($r && ($o = $db->fetch_object($r))) ? (int) $o->nb : -1;
+};
+
+$cnt_fac_view  = $getTableCount($db, 'an_facdet_task');
+$cnt_fac_cache = $getTableCount($db, 'an_cache_facdet_task');
+$cnt_faf_view  = $getTableCount($db, 'an_fafdet_task');
+$cnt_faf_cache = $getTableCount($db, 'an_cache_fafdet_task');
+
+$dirty_nb   = 0;
+$dirty_last = '-';
+$res_d = $db->query("SELECT COUNT(*) AS nb, MAX(updated_at) AS last_upd FROM ".MAIN_DB_PREFIX."an_cache_dirty", 1);
+if ($res_d && ($od = $db->fetch_object($res_d))) {
+    $dirty_nb   = (int) $od->nb;
+    $dirty_last = !empty($od->last_upd) ? dol_print_date($db->jdate($od->last_upd), 'dayhour') : 'Aucun déclenchement enregistré';
+}
+
+$expected_triggers = 25;
+$badge_trg = ($nb_triggers >= $expected_triggers)
+    ? '<span class="badge badge-status4">'.$nb_triggers.' / '.$expected_triggers.' actifs</span>'
+    : '<span class="badge badge-status8">'.$nb_triggers.' / '.$expected_triggers.' (Incomplet)</span>';
+
+$badge_fac = ($cnt_fac_cache >= 0 && $cnt_fac_cache === $cnt_fac_view)
+    ? '<span class="badge badge-status4">Synchronisé ('.$cnt_fac_cache.' lignes)</span>'
+    : '<span class="badge badge-status8">Désynchronisé (Cache : '.$cnt_fac_cache.' / Vue : '.$cnt_fac_view.')</span>';
+
+$badge_faf = ($cnt_faf_cache >= 0 && $cnt_faf_cache === $cnt_faf_view)
+    ? '<span class="badge badge-status4">Synchronisé ('.$cnt_faf_cache.' lignes)</span>'
+    : '<span class="badge badge-status8">Désynchronisé (Cache : '.$cnt_faf_cache.' / Vue : '.$cnt_faf_view.')</span>';
+
+print '<br><table class="noborder centpercent">';
+print '<tr class="liste_titre"><td>Indicateur de santé Cache & Triggers</td><td>État actuel</td><td class="opacitymedium">Détail technique</td></tr>';
+print '<tr class="oddeven"><td><strong>Triggers MariaDB</strong></td><td>'.$badge_trg.'</td><td class="opacitymedium">Surveille facture, facturedet, facture_fourn, propaldet, projet_task et element_element</td></tr>';
+print '<tr class="oddeven"><td><strong>Cache Ventes (FAC)</strong></td><td>'.$badge_fac.'</td><td class="opacitymedium"><code>llx_an_cache_facdet_task</code> vs vue <code>llx_an_facdet_task</code></td></tr>';
+print '<tr class="oddeven"><td><strong>Cache Achats (FAF)</strong></td><td>'.$badge_faf.'</td><td class="opacitymedium"><code>llx_an_cache_fafdet_task</code> vs vue <code>llx_an_fafdet_task</code></td></tr>';
+print '<tr class="oddeven"><td><strong>File d\'attente triggers (<code>an_cache_dirty</code>)</strong></td><td><strong>'.$dirty_nb.'</strong> projet(s) en attente</td><td class="opacitymedium">Dernier passage trigger : '.$dirty_last.' (vidé automatiquement à l\'ouverture d\'une page du module)</td></tr>';
+print '</table>';
+
 print dol_get_fiche_end();
 llxFooter();
 $db->close();

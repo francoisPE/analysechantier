@@ -279,8 +279,11 @@ class AnalyseChantier
             }
             $lines = array();
             foreach ($items as $it) {
-                $url = $base_url.((int) $it['id']);
-                $lines[] = '<a href="'.$url.'" target="_blank">'.dol_escape_htmltag((string) $it['ref']).'</a> : '.price((float) $it['ht']).' €';
+                $url   = $base_url.((int) $it['id']);
+                $badge = !empty($it['badge'])
+                    ? ' <span class="badge '.($it['badge'] === 'Ouvert' ? 'badge-status1' : 'badge-status0').'" style="font-size:0.85em;">'.dol_escape_htmltag((string) $it['badge']).'</span>'
+                    : '';
+                $lines[] = '<a href="'.$url.'" target="_blank">'.dol_escape_htmltag((string) $it['ref']).'</a>'.$badge.' : '.price((float) $it['ht']).' €';
             }
             $lines[] = '<div style="border-top:1px solid #d5dbe1; margin-top:3px; padding-top:2px;"><strong>Total : '.price($cell_total).' €</strong></div>';
             return implode('<br>', $lines);
@@ -290,9 +293,11 @@ class AnalyseChantier
         $devis_tot = (float) ($totals['devis_ht'] ?? 0.0);
         $fac_tot   = (float) ($totals['fac_ht'] ?? 0.0);
         $ec_dev_os = (float) ($totals['ecart_devis_os'] ?? 0.0);
+        $pend      = $totals['pending'] ?? array();
+        $has_pend  = (!empty($pend['devis_items']) || !empty($pend['os_items']) || !empty($pend['fac_items']));
 
         if (empty($lots)) {
-            if ($devis_tot <= 0.0 && $fac_tot <= 0.0) {
+            if ($devis_tot <= 0.0 && $fac_tot <= 0.0 && !$has_pend) {
                 return '<div class="opacitymedium small" style="margin-bottom:6px;">'.$langs->trans('MarketNoLot').'</div>';
             }
             $badge_df = (abs($ec_dev_os) < 0.01)
@@ -301,22 +306,38 @@ class AnalyseChantier
 
             $html  = '<div class="div-table-responsive-no-min" style="margin-bottom:8px;">';
             $html .= '<table class="noborder centpercent" style="font-size:12px;">';
-            $html .= '<tr class="liste_titre"><th>Catégorie</th><th>'.$langs->trans('MarketQuotesDetail').'</th><th>'.$langs->trans('MarketInvoicesDetail').'</th><th class="right">Contrôle Devis / FAC 100%</th><th class="right">Total Devis HT</th></tr>';
+            $html .= '<tr class="liste_titre"><th>Catégorie</th><th>'.$langs->trans('MarketQuotesDetail').'</th><th>'.$langs->trans('MarketOrdersDetail').'</th><th>'.$langs->trans('MarketInvoicesDetail').'</th><th class="right">Contrôle Devis / FAC 100%</th><th class="right">Total Devis HT</th></tr>';
             $html .= '<tr class="oddeven">';
             $html .= '<td class="valigntop"><span class="badge badge-status1">Sans OS (Devis signés / facturés)</span></td>';
             $html .= '<td class="valigntop">'.$renderDocItemsCell($totals['devis_items'] ?? array(), DOL_URL_ROOT.'/comm/propal/card.php?id=', $devis_tot).'</td>';
+            $html .= '<td class="valigntop"><span class="opacitymedium">-</span></td>';
             $html .= '<td class="valigntop">'.$renderDocItemsCell($totals['fac_items'] ?? array(), DOL_URL_ROOT.'/compta/facture/card.php?facid=', $fac_tot).'</td>';
             $html .= '<td class="right valigntop">'.$badge_df.'</td>';
             $html .= '<td class="right valigntop"><strong>'.price($devis_tot).' €</strong></td>';
-            $html .= '</tr></table></div>';
+            $html .= '</tr>';
+
+            if ($has_pend) {
+                $html .= '<tr class="oddeven" style="background-color:#fafbfc;">';
+                $html .= '<td class="valigntop"><span class="badge badge-status0">En attente / Brouillons</span></td>';
+                $html .= '<td class="valigntop">'.$renderDocItemsCell($pend['devis_items'] ?? array(), DOL_URL_ROOT.'/comm/propal/card.php?id=', (float) ($pend['devis_ht'] ?? 0.0)).'</td>';
+                $html .= '<td class="valigntop">'.$renderDocItemsCell($pend['os_items'] ?? array(), DOL_URL_ROOT.'/commande/card.php?id=', (float) ($pend['os_ht'] ?? 0.0)).'</td>';
+                $html .= '<td class="valigntop">'.$renderDocItemsCell($pend['fac_items'] ?? array(), DOL_URL_ROOT.'/compta/facture/card.php?facid=', (float) ($pend['fac_ht'] ?? 0.0)).'</td>';
+                $html .= '<td class="right valigntop"><span class="opacitymedium small">Hors marché validé</span></td>';
+                $html .= '<td class="right valigntop"><span class="opacitymedium">-</span></td>';
+                $html .= '</tr>';
+            }
+
+            $html .= '</table></div>';
             return $html;
         }
-
         $html  = '<div class="div-table-responsive-no-min" style="margin-bottom:8px;">';
         $html .= '<table class="noborder centpercent" style="font-size:12px;">';
         $html .= '<tr class="liste_titre"><th>'.$langs->trans('MarketLotCycle').'</th><th>'.$langs->trans('MarketQuotesDetail').'</th><th>'.$langs->trans('MarketOrdersDetail').' (Marché + Avenants)</th><th>'.$langs->trans('MarketInvoicesDetail').'</th><th class="right">Contrôle OS / FAC 100%</th><th class="right">'.$langs->trans('MarketGrandTotal').'</th></tr>';
 
-        foreach ($lots as $lot) {
+        $use_rowspan = !empty($totals['has_shared_devis']) && count($lots) > 1;
+        $nb_lots     = count($lots);
+
+        foreach ($lots as $idx => $lot) {
             $ec_lot = (float) ($lot['ecart_ht'] ?? 0.0);
             $badge_lot = !empty($lot['is_ok']) ? '<span class="badge badge-status4">OK</span>' : '<span class="badge badge-status8">Écart '.price($ec_lot).' €</span>';
             $fac_cell_html = $renderDocItemsCell($lot['fac_items'] ?? array(), DOL_URL_ROOT.'/compta/facture/card.php?facid=', (float) ($lot['fac_ht'] ?? 0.0));
@@ -330,11 +351,26 @@ class AnalyseChantier
 
             $html .= '<tr class="oddeven">';
             $html .= '<td class="valigntop"><strong>'.dol_escape_htmltag((string) $lot['cycle_ref']).'</strong></td>';
-            $html .= '<td class="valigntop">'.$renderDocItemsCell($lot['devis_items'] ?? array(), DOL_URL_ROOT.'/comm/propal/card.php?id=', (float) ($lot['devis_ht'] ?? 0.0)).'</td>';
+            if (!$use_rowspan) {
+                $html .= '<td class="valigntop">'.$renderDocItemsCell($lot['devis_items'] ?? array(), DOL_URL_ROOT.'/comm/propal/card.php?id=', (float) ($lot['devis_ht'] ?? 0.0)).'</td>';
+            } elseif ($idx === 0) {
+                $html .= '<td class="valigntop" rowspan="'.$nb_lots.'" style="border-right:1px solid #e0e0e0; background-color:#fcfcfd;">'.$renderDocItemsCell($totals['devis_items'] ?? array(), DOL_URL_ROOT.'/comm/propal/card.php?id=', $devis_tot).'</td>';
+            }
             $html .= '<td class="valigntop">'.$renderDocItemsCell($lot['os_items'] ?? array(), DOL_URL_ROOT.'/commande/card.php?id=', (float) ($lot['os_ht'] ?? 0.0)).'</td>';
             $html .= '<td class="valigntop">'.$fac_cell_html.'</td>';
             $html .= '<td class="right valigntop">'.$badge_lot.'</td>';
             $html .= '<td class="right valigntop"><strong>'.price((float) $lot['retained']).' €</strong></td>';
+            $html .= '</tr>';
+        }
+
+        if ($has_pend) {
+            $html .= '<tr class="oddeven" style="background-color:#fafbfc;">';
+            $html .= '<td class="valigntop"><span class="badge badge-status0">En attente / Brouillons</span></td>';
+            $html .= '<td class="valigntop">'.$renderDocItemsCell($pend['devis_items'] ?? array(), DOL_URL_ROOT.'/comm/propal/card.php?id=', (float) ($pend['devis_ht'] ?? 0.0)).'</td>';
+            $html .= '<td class="valigntop">'.$renderDocItemsCell($pend['os_items'] ?? array(), DOL_URL_ROOT.'/commande/card.php?id=', (float) ($pend['os_ht'] ?? 0.0)).'</td>';
+            $html .= '<td class="valigntop">'.$renderDocItemsCell($pend['fac_items'] ?? array(), DOL_URL_ROOT.'/compta/facture/card.php?facid=', (float) ($pend['fac_ht'] ?? 0.0)).'</td>';
+            $html .= '<td class="right valigntop"><span class="opacitymedium small">Hors marché validé</span></td>';
+            $html .= '<td class="right valigntop"><span class="opacitymedium">-</span></td>';
             $html .= '</tr>';
         }
 

@@ -36,15 +36,14 @@ class AnalyseChantierCategorie
         return $this->projectCache[$projet_id];
     }
 
-    /** @return array{facs: Facture[], lines_by_id: array<int, FactureLigne>} */
-    /** @return array{facs: Facture[], other_facs: Facture[], lines_by_id: array<int, FactureLigne>} */
+    /** @return array{facs: Facture[], other_facs: Facture[], draft_facs: Facture[], lines_by_id: array<int, FactureLigne>} */
     private function getCachedProjectFactures(int $projet_id): array
     {
         if (isset($this->projectFacturesCache[$projet_id])) {
             return $this->projectFacturesCache[$projet_id];
         }
 
-        $result = array('facs' => array(), 'other_facs' => array(), 'lines_by_id' => array());
+        $result = array('facs' => array(), 'other_facs' => array(), 'draft_facs' => array(), 'lines_by_id' => array());
         $proj   = $this->getCachedProject($projet_id);
         if ($proj === null) {
             $this->projectFacturesCache[$projet_id] = $result;
@@ -56,8 +55,15 @@ class AnalyseChantierCategorie
         if (is_array($fac_ids)) {
             foreach ($fac_ids as $fid) {
                 $fac = new Facture($this->db);
-                if ($fac->fetch((int) $fid) <= 0) { continue; }
-                if ((int) $fac->statut <= 0 || (int) $fac->type === Facture::TYPE_DEPOSIT) { continue; }
+                if ($fac->fetch((int) $fid) <= 0 || (int) $fac->type === Facture::TYPE_DEPOSIT) { continue; }
+                if ((int) $fac->statut === 0) {
+                    if ($proj_socid <= 0 || (int) $fac->socid === $proj_socid) {
+                        $fac->fetch_lines();
+                        $result['draft_facs'][] = $fac;
+                    }
+                    continue;
+                }
+                if ((int) $fac->statut <= 0) { continue; }
 
                 $fac->fetch_lines();
                 if ($proj_socid > 0 && (int) $fac->socid !== $proj_socid) {
@@ -75,32 +81,35 @@ class AnalyseChantierCategorie
         return $result;
     }
 
-    /** @return FactureFournisseur[] */
+    /** @return array{fafs: FactureFournisseur[], draft_fafs: FactureFournisseur[]} */
     private function getCachedProjectFafs(int $projet_id): array
     {
         if (isset($this->projectFafCache[$projet_id])) {
             return $this->projectFafCache[$projet_id];
         }
 
-        $list = array();
+        $res  = array('fafs' => array(), 'draft_fafs' => array());
         $proj = $this->getCachedProject($projet_id);
         if ($proj === null) {
-            $this->projectFafCache[$projet_id] = $list;
-            return $list;
+            $this->projectFafCache[$projet_id] = $res;
+            return $res;
         }
 
         $faf_ids = $proj->get_element_list('facture_fourn', 'invoice_supplier');
         if (is_array($faf_ids)) {
             foreach ($faf_ids as $ffid) {
                 $faf = new FactureFournisseur($this->db);
-                if ($faf->fetch((int) $ffid) <= 0) { continue; }
-                if ((int) $faf->statut <= 0 || (int) $faf->type === FactureFournisseur::TYPE_DEPOSIT) { continue; }
-                $list[] = $faf;
+                if ($faf->fetch((int) $ffid) <= 0 || (int) $faf->type === FactureFournisseur::TYPE_DEPOSIT) { continue; }
+                if ((int) $faf->statut === 0) {
+                    $res['draft_fafs'][] = $faf;
+                } elseif ((int) $faf->statut > 0) {
+                    $res['fafs'][] = $faf;
+                }
             }
         }
 
-        $this->projectFafCache[$projet_id] = $list;
-        return $list;
+        $this->projectFafCache[$projet_id] = $res;
+        return $res;
     }
 
     /** Charge la vue an_facdet_task une seule fois par projet et indexe par mois */
@@ -398,7 +407,8 @@ class AnalyseChantierCategorie
     public function calcTabFaf(int $projet_id, string $mois): array
     {
         $grouped = array();
-        foreach ($this->getCachedProjectFafs($projet_id) as $faf) {
+        $cached  = $this->getCachedProjectFafs($projet_id);
+        foreach ($cached['fafs'] as $faf) {
             if (dol_print_date($faf->datef, '%Y-%m') !== $mois) { continue; }
             $grouped['FAF_'.$faf->id] = array('ref' => (string) $faf->ref, 'amount' => (float) $faf->total_ht, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$faf->id);
         }
@@ -715,5 +725,50 @@ class AnalyseChantierCategorie
             }
         }
         return round($total, 2);
+    }
+
+    public function calcTabFacBrouillon(int $projet_id, string $mois): array
+    {
+        $grouped = array();
+        $cached  = $this->getCachedProjectFactures($projet_id);
+        $by_id   = $cached['lines_by_id'];
+
+        foreach ($cached['draft_facs'] as $fac) {
+            if (dol_print_date($fac->date, '%Y-%m') !== $mois) { continue; }
+            foreach (($fac->lines ?? array()) as $line) {
+                if (!in_array((int) $line->product_type, array(0, 1), true) || !empty($line->fk_remise_except)) { continue; }
+                $acc = $this->parent->resolveLineAccountNumber($line, 'sell');
+                if ($this->parent->getFacSpecialType($acc) === 'rg' || !str_starts_with($acc, '7')) { continue; }
+
+                if ((int) $fac->type === Facture::TYPE_SITUATION) {
+                    $cur_pct  = (float) ($line->situation_percent ?? 100.0);
+                    $prev_id  = (int) ($line->fk_prev_id ?? 0);
+                    $prev_pct = ($prev_id > 0 && isset($by_id[$prev_id])) ? (float) ($by_id[$prev_id]->situation_percent ?? 0.0) : 0.0;
+                    $full_ht  = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
+                    $net      = round($full_ht * (($cur_pct - $prev_pct) / 100.0), 2);
+                } else {
+                    $raw = (float) $line->total_ht;
+                    $net = ((int) $fac->type === Facture::TYPE_CREDIT_NOTE && $raw > 0.0) ? -$raw : $raw;
+                }
+
+                $key = 'FAC_BR_'.$fac->id;
+                if (!isset($grouped[$key])) {
+                    $grouped[$key] = array('ref' => (string) $fac->ref.' (brouillon)', 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fac->id);
+                }
+                $grouped[$key]['amount'] += $net;
+            }
+        }
+        return $this->finalizeGrouped($grouped, false);
+    }
+
+    public function calcTabFafBrouillon(int $projet_id, string $mois): array
+    {
+        $grouped = array();
+        $cached  = $this->getCachedProjectFafs($projet_id);
+        foreach ($cached['draft_fafs'] as $faf) {
+            if (dol_print_date($faf->datef, '%Y-%m') !== $mois) { continue; }
+            $grouped['FAF_BR_'.$faf->id] = array('ref' => (string) $faf->ref.' (brouillon)', 'amount' => (float) $faf->total_ht, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$faf->id);
+        }
+        return $this->finalizeGrouped($grouped, false);
     }
 }

@@ -127,6 +127,13 @@ if ($step === 'row') {
     if (abs($m['ecart_faf_tab']) >= $seuil) { $faf_tips[] = $langs->transnoentitiesnoconv('BadgeGap').' '.$langs->transnoentitiesnoconv('ColTabFaf').' : '.price($m['ecart_faf_tab']).' €'; }
     if (abs($m['ecart_faf_cpt']) >= $seuil) { $faf_tips[] = $langs->transnoentitiesnoconv('BadgeGap').' '.$langs->transnoentitiesnoconv('ColCptFaf').' : '.price($m['ecart_faf_cpt']).' €'; }
 
+    $fac_br_html = (abs((float) ($m['tab_fac_brouillon'] ?? 0.0)) >= 0.005)
+        ? '<br><span class="opacitymedium small"><em>+ '.price((float) $m['tab_fac_brouillon']).' € (brouillon)</em></span>'
+        : '';
+    $faf_br_html = (abs((float) ($m['tab_faf_brouillon'] ?? 0.0)) >= 0.005)
+        ? '<br><span class="opacitymedium small"><em>+ '.price((float) $m['tab_faf_brouillon']).' € (brouillon)</em></span>'
+        : '';
+
     ob_start();
     print '<tr class="oddeven"><td data-ym="'.dol_escape_htmltag($ym).'"><strong>'.dol_escape_htmltag($ym).'</strong></td>';
     print '<td class="right" style="border-left:1px solid #eee;">'.price($m['disp_fac']).' €</td>';
@@ -137,7 +144,7 @@ if ($step === 'row') {
     print '<td class="right">'.price($m['revision']).' €</td>';
     print '<td class="right">'.price($m['autre_tiers']).' €</td>';
     print '<td class="right"'.(abs($m['orph_fac']) >= $seuil ? ' style="color:#b35900; font-weight:bold;"' : '').'>'.price($m['orph_fac']).' €</td>';
-    print '<td class="right" style="border-left:1px dashed #eee;">'.price($m['tab_fac']).' €</td>';
+    print '<td class="right" style="border-left:1px dashed #eee;">'.price($m['tab_fac']).' €'.$fac_br_html.'</td>';
     print '<td class="right">'.price($m['tab_fac_autre_tiers']).' €</td>';
     print '<td class="right">'.($has_compta ? price($m['cpt_fac']).' €' : '<span class="opacitymedium">-</span>').'</td>';
     print '<td class="center">';
@@ -151,7 +158,7 @@ if ($step === 'row') {
     print '<td class="right">'.price($m['prorata']).' €</td>';
     print '<td class="right" style="border-left:1px solid #eee;">'.price($m['disp_faf']).' €</td>';
     print '<td class="right"'.(abs($m['orph_faf']) >= $seuil ? ' style="color:#b35900; font-weight:bold;"' : '').'>'.price($m['orph_faf']).' €</td>';
-    print '<td class="right">'.price($m['tab_faf']).' €</td>';
+    print '<td class="right">'.price($m['tab_faf']).' €'.$faf_br_html.'</td>';
     print '<td class="right">'.($has_compta ? price($m['cpt_faf']).' €' : '<span class="opacitymedium">-</span>').'</td>';
     print '<td class="center">';
     if ($alert_faf) {

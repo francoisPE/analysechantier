@@ -60,6 +60,31 @@ class AnalyseChantierControle
             }
         }
 
+        // Factures clients brouillons (fk_statut = 0, hors acomptes)
+        $sql4  = "SELECT DISTINCT COALESCE(f.fk_projet, 0) AS projet, p.ref AS projet_ref, p.title AS projet_titre, DATE_FORMAT(f.datef, '%Y-%m') AS mois ";
+        $sql4 .= "FROM ".MAIN_DB_PREFIX."facture f LEFT JOIN ".MAIN_DB_PREFIX."projet p ON p.rowid = f.fk_projet ";
+        $sql4 .= "WHERE f.entity = ".$ent." AND f.fk_statut = 0 AND f.type != 3 AND f.datef IS NOT NULL ";
+        $sql4 .= "AND (COALESCE(p.fk_soc, 0) = 0 OR f.fk_soc = p.fk_soc)";
+        if ($project_id > 0) { $sql4 .= " AND COALESCE(f.fk_projet, 0) = ".$project_id; }
+        $res4 = $this->db->query($sql4);
+        if ($res4) {
+            while ($o = $this->db->fetch_object($res4)) {
+                $register((int) $o->projet, (string) $o->mois, $o->projet_ref, $o->projet_titre);
+            }
+        }
+
+        // Factures fournisseurs brouillons (fk_statut = 0, hors acomptes)
+        $sql5  = "SELECT DISTINCT COALESCE(ff.fk_projet, 0) AS projet, p.ref AS projet_ref, p.title AS projet_titre, DATE_FORMAT(ff.datef, '%Y-%m') AS mois ";
+        $sql5 .= "FROM ".MAIN_DB_PREFIX."facture_fourn ff LEFT JOIN ".MAIN_DB_PREFIX."projet p ON p.rowid = ff.fk_projet ";
+        $sql5 .= "WHERE ff.entity = ".$ent." AND ff.fk_statut = 0 AND ff.type != 3 AND ff.datef IS NOT NULL";
+        if ($project_id > 0) { $sql5 .= " AND COALESCE(ff.fk_projet, 0) = ".$project_id; }
+        $res5 = $this->db->query($sql5);
+        if ($res5) {
+            while ($o = $this->db->fetch_object($res5)) {
+                $register((int) $o->projet, (string) $o->mois, $o->projet_ref, $o->projet_titre);
+            }
+        }
+
         return $found;
     }
 
@@ -141,6 +166,7 @@ class AnalyseChantierControle
             'autre_tiers'         => $cat->calcAutreTiers($pid, $ym)['total'],
             'orph_fac'            => $cat->calcOrphFac($pid, $ym)['total'],
             'tab_fac'             => $cat->calcTabFac($pid, $ym)['total'],
+            'tab_fac_brouillon'   => $cat->calcTabFacBrouillon($pid, $ym)['total'],
             'tab_fac_autre_tiers' => $cat->calcTabFacAutreTiers($pid, $ym)['total'],
             'cpt_fac'             => $has_compta ? round($cat->calcComptaColumn($pid, $ym, 'cpt_fac')['total'], 2) : 0.0,
             'wec_fae'             => $cat->calcWecFae($pid, $ym)['total'],
@@ -149,6 +175,7 @@ class AnalyseChantierControle
             'disp_faf'            => $cat->calcDispFaf($pid, $ym)['total'],
             'orph_faf'            => $cat->calcOrphFaf($pid, $ym)['total'],
             'tab_faf'             => $cat->calcTabFaf($pid, $ym)['total'],
+            'tab_faf_brouillon'   => $cat->calcTabFafBrouillon($pid, $ym)['total'],
             'cpt_faf'             => $has_compta ? round($cat->calcComptaColumn($pid, $ym, 'cpt_faf')['total'], 2) : 0.0,
         );
 
@@ -188,7 +215,8 @@ class AnalyseChantierControle
             $type === 'cie'                          => $cat->calcCie($projet_id, $mois),
             $type === 'revision'                     => $cat->calcRevision($projet_id, $mois),
             $type === 'orph_fac'                     => $cat->calcOrphFac($projet_id, $mois),
-            $type === 'tab_fac'                      => $cat->calcTabFac($projet_id, $mois),
+            $type === 'tab_fac'                      => array('total' => 0.0, 'items' => array_merge($cat->calcTabFac($projet_id, $mois)['items'], $cat->calcTabFacBrouillon($projet_id, $mois)['items'])),
+            $type === 'tab_fac_brouillon'            => $cat->calcTabFacBrouillon($projet_id, $mois),
             $type === 'cpt_fac'                      => $cat->calcComptaColumn($projet_id, $mois, 'cpt_fac'),
             $type === 'wec_fae'                      => $cat->calcWecFae($projet_id, $mois),
             $type === 'rg'                           => $cat->calcRg($projet_id, $mois),
@@ -196,7 +224,8 @@ class AnalyseChantierControle
             $type === 'disp_faf'                     => $cat->calcDispFaf($projet_id, $mois),
             str_starts_with($type, 'disp_faf_prod_') => $cat->calcDispFaf($projet_id, $mois, substr($type, 14)),
             $type === 'orph_faf'                     => $cat->calcOrphFaf($projet_id, $mois),
-            $type === 'tab_faf'                      => $cat->calcTabFaf($projet_id, $mois),
+            $type === 'tab_faf'                      => array('total' => 0.0, 'items' => array_merge($cat->calcTabFaf($projet_id, $mois)['items'], $cat->calcTabFafBrouillon($projet_id, $mois)['items'])),
+            $type === 'tab_faf_brouillon'            => $cat->calcTabFafBrouillon($projet_id, $mois),
             $type === 'cpt_faf'                      => $cat->calcComptaColumn($projet_id, $mois, 'cpt_faf'),
             $type === 'autre_tiers'                  => $cat->calcAutreTiers($projet_id, $mois),
             $type === 'tab_fac_autre_tiers'          => $cat->calcTabFacAutreTiers($projet_id, $mois),
