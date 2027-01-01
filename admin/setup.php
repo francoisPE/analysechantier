@@ -49,10 +49,13 @@ if ($action === 'update') {
 if ($action === 'rebuild_cache_triggers') {
     require_once dol_buildpath('/analysechantier/core/modules/modAnalyseChantier.class.php', 0);
     $mod = new modAnalyseChantier($db);
-    $mod->installCacheAndTriggers();
-    setEventMessages("Cache SQL, index et triggers MariaDB régénérés avec succès.", null, 'mesgs');
+    $cache_errors = $mod->installCacheAndTriggers();
+    if (empty($cache_errors)) {
+        setEventMessages("Cache SQL, index et triggers MariaDB régénérés avec succès.", null, 'mesgs');
+    } else {
+        setEventMessages(null, $cache_errors, 'errors');
+    }
 }
-
 llxHeader('', $langs->trans("AnalyseChantierSetup"));
 
 $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?restore_lastsearch_values=1">'.$langs->trans("BackToModuleList").'</a>';
@@ -67,13 +70,15 @@ print dol_get_fiche_head($head, 'settings', $langs->trans("Module500100Name"), -
 
 print '<div class="opacitymedium">'.$langs->trans("AnalyseChantierSetupPage").'</div><br>';
 
-print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
-print '<input type="hidden" name="token" value="'.newToken().'">';
-print '<input type="hidden" name="action" value="update">';
+$csrf_token = newToken();
 
 // =========================================================================
-// GROUPE 1 : NUMÉROS DE COMPTES COMPTABLES + EXPLICATION DU JOKER '%'
+// FORMULAIRE 1 : PARAMÈTRES COMPTABLES ET MAIN-D'ŒUVRE
 // =========================================================================
+print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
+print '<input type="hidden" name="token" value="'.$csrf_token.'">';
+print '<input type="hidden" name="action" value="update">';
+
 print '<div class="info" style="margin-bottom:8px;">'.$langs->trans("AccountWildcardHelp").'</div>';
 
 print '<table class="noborder centpercent">';
@@ -93,9 +98,6 @@ foreach ($account_consts as $key => $default_val) {
 }
 print '</table><br>';
 
-// =========================================================================
-// GROUPE 2 : SEUIL DE TOLÉRANCE & VALORISATION MAIN-D'ŒUVRE
-// =========================================================================
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
 print '<td>'.$langs->trans("ThresholdsAndLaborParameters").'</td>';
@@ -116,16 +118,23 @@ print '</table>';
 print '<div class="center"><br><input type="submit" class="button" value="'.$langs->trans("Save").'"></div>';
 print '</form>';
 
-print '<br><table class="noborder centpercent">';
+// =========================================================================
+// FORMULAIRE 2 : MAINTENANCE BASE DE DONNÉES (POST + JETON UNIQUE)
+// =========================================================================
+print '<br><form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
+print '<input type="hidden" name="token" value="'.$csrf_token.'">';
+print '<input type="hidden" name="action" value="rebuild_cache_triggers">';
+print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
 print '<td>Maintenance base de données (Cache SQL & Triggers)</td>';
 print '<td class="right">Action</td>';
 print '</tr>';
 print '<tr class="oddeven">';
 print '<td class="opacitymedium">Reconstruit les tables matérialisées <code>llx_an_cache_*</code>, leurs index et réinstalle les 24 triggers MariaDB.</td>';
-print '<td class="right"><a class="butAction" href="'.$_SERVER["PHP_SELF"].'?action=rebuild_cache_triggers&token='.newToken().'">Régénérer cache & triggers</a></td>';
+print '<td class="right"><input type="submit" class="butAction" value="Régénérer cache & triggers"></td>';
 print '</tr>';
 print '</table>';
+print '</form>';
 
 print dol_get_fiche_end();
 llxFooter();

@@ -16,7 +16,7 @@ lignes_cdefourn AS (
         cfdet.qty,
         cfdet.subprice,
         cfdet.total_ht AS cde_line_ht,
-        COALESCE(cfdet_ext.linktask, 0) AS task_id
+        CAST(COALESCE(NULLIF(TRIM(CAST(cfdet_ext.linktask AS CHAR)), ''), '0') AS SIGNED) AS task_id
     FROM llx_commande_fournisseur cde
     INNER JOIN llx_commande_fournisseurdet cfdet ON cfdet.fk_commande = cde.rowid
     LEFT JOIN llx_commande_fournisseurdet_extrafields cfdet_ext ON cfdet_ext.fk_object = cfdet.rowid
@@ -52,7 +52,7 @@ ancrage_faf AS (
             LIMIT 1
         ) AS matched_cfdet_id,
         COALESCE(faf.fk_projet, MIN(cde_anc.fk_projet)) AS base_projet_id,
-        COALESCE(fafdet_ext.linktask, 0) AS manual_task_id,
+        CAST(COALESCE(NULLIF(TRIM(CAST(fafdet_ext.linktask AS CHAR)), ''), '0') AS SIGNED)  AS manual_task_id,
         stp.nb_tasks,
         stp.unique_task_id
     FROM llx_facture_fourn faf

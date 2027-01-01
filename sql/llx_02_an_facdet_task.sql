@@ -18,13 +18,13 @@ lignes_dev AS (
         devdet.qty,
         devdet.subprice,
         devdet.total_ht,
-        COALESCE(devdet_ext.linktask, 0) AS task_id
+        CAST(COALESCE(NULLIF(TRIM(CAST(devdet_ext.linktask AS CHAR)), ''), '0') AS SIGNED) AS task_id
     FROM llx_propal dev
     INNER JOIN llx_projet proj_d ON proj_d.rowid = dev.fk_projet
     INNER JOIN llx_propaldet devdet ON devdet.fk_propal = dev.rowid
     LEFT JOIN llx_propaldet_extrafields devdet_ext ON devdet_ext.fk_object = devdet.rowid
     WHERE devdet.product_type IN (0, 1)
-      AND proj_d.fk_soc > 0
+      AND COALESCE(proj_d.fk_soc, 0) > 0
       AND dev.fk_soc = proj_d.fk_soc
 ),
 stats_taches_projet AS (
@@ -47,7 +47,7 @@ ancrage_situations AS (
                 WHERE f_cyc.fk_projet = fac.fk_projet
                   AND f_cyc.fk_soc = fac.fk_soc
                   AND f_cyc.situation_cycle_ref IS NOT NULL
-                  AND f_cyc.situation_cycle_ref <> ''
+                  AND TRIM(f_cyc.situation_cycle_ref) <> ''
                   AND f_cyc.situation_cycle_ref = fac.situation_cycle_ref
                 LIMIT 1
             )
@@ -65,7 +65,7 @@ ancrage_situations AS (
                         WHERE f_cyc.fk_projet = fac.fk_projet
                           AND f_cyc.fk_soc = fac.fk_soc
                           AND f_cyc.situation_cycle_ref IS NOT NULL
-                          AND f_cyc.situation_cycle_ref <> ''
+                          AND TRIM(f_cyc.situation_cycle_ref) <> ''
                           AND f_cyc.situation_cycle_ref = fac.situation_cycle_ref
                         LIMIT 1
                     )
@@ -88,7 +88,7 @@ ancrage_situations AS (
             LIMIT 1
         ) AS matched_devdet_id,
         COALESCE(fac.fk_projet, dev_anc.fk_projet) AS base_projet_id,
-        facdet_ext.linktask AS manuel_linktask,
+        CAST(COALESCE(NULLIF(TRIM(CAST(facdet_ext.linktask AS CHAR)), ''), '0') AS SIGNED) AS manuel_linktask,
         stp.nb_tasks,
         stp.unique_task_id
     FROM llx_facture fac
@@ -101,8 +101,8 @@ ancrage_situations AS (
     WHERE fac.fk_statut > 0
       AND fac.type != 3
       AND facdet.product_type IN (0, 1)
-      AND (facdet.fk_prev_id IS NULL OR facdet.fk_prev_id = 0)
-      AND (facdet.fk_remise_except IS NULL OR facdet.fk_remise_except = 0)
+      AND COALESCE(facdet.fk_prev_id, 0) = 0
+      AND COALESCE(facdet.fk_remise_except, 0) = 0
       AND (COALESCE(proj_anc.fk_soc, 0) = 0 OR fac.fk_soc = proj_anc.fk_soc)
 ),
 chaine_situations AS (
@@ -147,7 +147,7 @@ chaine_situations AS (
     FROM llx_facturedet facdet_suiv
     INNER JOIN chaine_situations cs ON facdet_suiv.fk_prev_id = cs.facdet_id
     WHERE facdet_suiv.product_type IN (0, 1)
-      AND (facdet_suiv.fk_remise_except IS NULL OR facdet_suiv.fk_remise_except = 0)
+      AND COALESCE(facdet_suiv.fk_remise_except, 0) = 0
 ),
 chaine_situations_unique AS (
     SELECT
@@ -188,7 +188,7 @@ base_lignes AS (
         fac.datef,
         DATE_FORMAT(fac.datef, '%Y-%m') AS mois,
         fac.type AS fac_type,
-        fac.prorata_discount,
+        CAST(COALESCE(NULLIF(TRIM(CAST(fac.prorata_discount AS CHAR)), ''), '0') AS DECIMAL(10,4)) AS prorata_discount,
         fac.fk_statut,
         fac.entity,
         fac.fk_soc,
@@ -200,19 +200,23 @@ base_lignes AS (
         facdet.qty,
         facdet.subprice,
         facdet.remise_percent,
-        facdet.situation_percent,
+        CAST(COALESCE(NULLIF(TRIM(CAST(facdet.situation_percent AS CHAR)), ''), '100') AS DECIMAL(10,4)) AS situation_percent,
         facdet.total_ht,
         ROUND(
-            (CASE WHEN fac.type = 5 AND COALESCE(facdet.situation_percent, 100) >= 95 AND COALESCE(facdet.situation_percent, 100) < 100
-                  THEN (facdet.qty * facdet.subprice * (1 - COALESCE(facdet.remise_percent, 0) / 100) * (100 - facdet.situation_percent) / 100)
+            (CASE WHEN fac.type = 5
+                   AND CAST(COALESCE(NULLIF(TRIM(CAST(facdet.situation_percent AS CHAR)), ''), '100') AS DECIMAL(10,4)) >= 95
+                   AND CAST(COALESCE(NULLIF(TRIM(CAST(facdet.situation_percent AS CHAR)), ''), '100') AS DECIMAL(10,4)) < 100
+                  THEN (facdet.qty * facdet.subprice * (1 - COALESCE(facdet.remise_percent, 0) / 100) * (100 - CAST(COALESCE(NULLIF(TRIM(CAST(facdet.situation_percent AS CHAR)), ''), '100') AS DECIMAL(10,4))) / 100)
                   ELSE 0 END)
             -
-            (CASE WHEN fac.type = 5 AND prev_det.rowid IS NOT NULL AND COALESCE(prev_det.situation_percent, 100) >= 95 AND COALESCE(prev_det.situation_percent, 100) < 100
-                  THEN (prev_det.qty * prev_det.subprice * (1 - COALESCE(prev_det.remise_percent, 0) / 100) * (100 - prev_det.situation_percent) / 100)
+            (CASE WHEN fac.type = 5 AND prev_det.rowid IS NOT NULL
+                   AND CAST(COALESCE(NULLIF(TRIM(CAST(prev_det.situation_percent AS CHAR)), ''), '100') AS DECIMAL(10,4)) >= 95
+                   AND CAST(COALESCE(NULLIF(TRIM(CAST(prev_det.situation_percent AS CHAR)), ''), '100') AS DECIMAL(10,4)) < 100
+                  THEN (prev_det.qty * prev_det.subprice * (1 - COALESCE(prev_det.remise_percent, 0) / 100) * (100 - CAST(COALESCE(NULLIF(TRIM(CAST(prev_det.situation_percent AS CHAR)), ''), '100') AS DECIMAL(10,4))) / 100)
                   ELSE 0 END),
             2
         ) AS wec_fae,
-        COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod_line.accountancy_code_sell, ''), '700000') AS account_number,
+        COALESCE(NULLIF(TRIM(aa.account_number), ''), NULLIF(TRIM(prod_line.accountancy_code_sell), ''), '700000') AS account_number,
         COALESCE(facdet.fk_product, cs.dev_prod_id) AS resolved_prod_id,
         COALESCE(cs.dev_id, ldf_direct.dev) AS resolved_dev_id,
         cs.devdet_id,

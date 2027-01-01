@@ -70,15 +70,15 @@ class AnalyseChantier
                 }
 
                 foreach ($dirty_ids as $pid) {
-                    // On retire d'abord de la file : si un trigger tire pendant le calcul, il le réinscrira
                     $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_dirty WHERE projet_id = ".$pid, 1);
 
-                    $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE projet = ".$pid, 1);
-                    $this->db->query("INSERT INTO ".MAIN_DB_PREFIX."an_cache_facdet_task SELECT * FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE projet = ".$pid, 1);
+                    $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE projet IN (".$pid.", 0)", 1);
+                    $this->db->query("INSERT INTO ".MAIN_DB_PREFIX."an_cache_facdet_task SELECT * FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE projet IN (".$pid.", 0)", 1);
 
-                    $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet = ".$pid, 1);
-                    $this->db->query("INSERT INTO ".MAIN_DB_PREFIX."an_cache_fafdet_task SELECT * FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet = ".$pid, 1);
+                    $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet IN (".$pid.", 0)", 1);
+                    $this->db->query("INSERT INTO ".MAIN_DB_PREFIX."an_cache_fafdet_task SELECT * FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet IN (".$pid.", 0)", 1);
                 }
+
             }
         } finally {
             $this->db->query("SELECT RELEASE_LOCK('an_sync_dirty_cache')", 1);

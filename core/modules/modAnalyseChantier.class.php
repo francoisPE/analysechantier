@@ -278,8 +278,11 @@ class modAnalyseChantier extends DolibarrModules
         if ($result < 0) {
             return -1;
         }
-        $this->installCacheAndTriggers();
-
+        $cache_errors = $this->installCacheAndTriggers();
+        if (!empty($cache_errors)) {
+            $this->error = implode(' | ', $cache_errors);
+            return -1;
+        }
         return $this->_init($sql, $options);
     }
 
@@ -293,40 +296,57 @@ class modAnalyseChantier extends DolibarrModules
     /**
      * Crée les tables de cache matérialisées, leurs index, les triggers MariaDB d'invalidation
      * (INSERT / UPDATE / DELETE / element_element) et peuple le cache initial.
+     *
+     * @return array<int, string> Liste des erreurs éventuelles (vide si succès)
      */
-    public function installCacheAndTriggers(): void
+    public function installCacheAndTriggers(): array
     {
         $p = MAIN_DB_PREFIX;
+        $errors = array();
+
+        // 0. Recharge les définitions des vues SQL (y compris lors d'un clic sur le bouton de maintenance)
+        $res_views = $this->_load_tables('/analysechantier/sql/');
+        if ($res_views < 0) {
+            $errors[] = "Erreur lors du chargement des fichiers SQL/vues : ".$this->db->lasterror();
+        }
 
         // 1. Table de suivi des projets modifiés
-        $this->db->query(
+        if (!$this->db->query(
             "CREATE TABLE IF NOT EXISTS ".$p."an_cache_dirty ("
             ."projet_id INT NOT NULL PRIMARY KEY, "
             ."updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
             .") ENGINE=InnoDB",
-            1
-        );
+            0
+        )) {
+            $errors[] = "Erreur création an_cache_dirty : ".$this->db->lasterror();
+        }
 
         // 2. Recréation propre des tables matérialisées depuis les vues
         $this->db->query("DROP TABLE IF EXISTS ".$p."an_cache_facdet_task", 1);
-        $this->db->query("CREATE TABLE ".$p."an_cache_facdet_task AS SELECT * FROM ".$p."an_facdet_task", 1);
-        $this->db->query(
-            "ALTER TABLE ".$p."an_cache_facdet_task "
-            ."ADD INDEX idx_an_cfac_proj_mois (entity, projet, mois), "
-            ."ADD INDEX idx_an_cfac_statut (entity, statut_lien, projet), "
-            ."ADD INDEX idx_an_cfac_facdet (facdet)",
-            1
-        );
+        if (!$this->db->query("CREATE TABLE ".$p."an_cache_facdet_task AS SELECT * FROM ".$p."an_facdet_task", 0)) {
+            $errors[] = "Erreur création an_cache_facdet_task : ".$this->db->lasterror();
+        } else {
+            $this->db->query(
+                "ALTER TABLE ".$p."an_cache_facdet_task "
+                ."ADD INDEX idx_an_cfac_proj_mois (entity, projet, mois), "
+                ."ADD INDEX idx_an_cfac_statut (entity, statut_lien, projet), "
+                ."ADD INDEX idx_an_cfac_facdet (facdet)",
+                1
+            );
+        }
 
         $this->db->query("DROP TABLE IF EXISTS ".$p."an_cache_fafdet_task", 1);
-        $this->db->query("CREATE TABLE ".$p."an_cache_fafdet_task AS SELECT * FROM ".$p."an_fafdet_task", 1);
-        $this->db->query(
-            "ALTER TABLE ".$p."an_cache_fafdet_task "
-            ."ADD INDEX idx_an_cfaf_proj_mois (entity, projet, mois), "
-            ."ADD INDEX idx_an_cfaf_statut (entity, statut_lien, projet), "
-            ."ADD INDEX idx_an_cfaf_fafdet (fafdet)",
-            1
-        );
+        if (!$this->db->query("CREATE TABLE ".$p."an_cache_fafdet_task AS SELECT * FROM ".$p."an_fafdet_task", 0)) {
+            $errors[] = "Erreur création an_cache_fafdet_task : ".$this->db->lasterror();
+        } else {
+            $this->db->query(
+                "ALTER TABLE ".$p."an_cache_fafdet_task "
+                ."ADD INDEX idx_an_cfaf_proj_mois (entity, projet, mois), "
+                ."ADD INDEX idx_an_cfaf_statut (entity, statut_lien, projet), "
+                ."ADD INDEX idx_an_cfaf_fafdet (fafdet)",
+                1
+            );
+        }
 
         $dirty = $p."an_cache_dirty";
         $markFacDirty = static function (string $facIdExpr) use ($p, $dirty): string {
@@ -401,8 +421,12 @@ class modAnalyseChantier extends DolibarrModules
 
         foreach ($triggers as $trg_name => $sql_trg) {
             $this->db->query("DROP TRIGGER IF EXISTS ".$trg_name, 1);
-            $this->db->query($sql_trg, 1);
+            if (!$this->db->query($sql_trg, 0)) {
+                $errors[] = "Erreur trigger ".$trg_name." : ".$this->db->lasterror();
+            }
         }
+
+        return $errors;
     }
 
     /** Supprime proprement les triggers MariaDB lors de la désactivation du module */
