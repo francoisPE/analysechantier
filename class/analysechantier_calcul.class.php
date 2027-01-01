@@ -323,6 +323,7 @@ class AnalyseChantierCalcul
             $df_lot  = (float) ($disp_bd['disp_by_lot'][$lname] ?? 0.0);
             $ret_lot = (float) ($lot_ref['retained'] ?? 0.0);
             $lot_ref['disp_fac_ht']  = $df_lot;
+            $lot_ref['orphan_ht']    = (float) ($disp_bd['orph_by_lot'][$lname] ?? 0.0);
             $lot_ref['progress_pct'] = ($ret_lot > 0.0) ? round(($df_lot / $ret_lot) * 100.0, 1) : ($df_lot > 0.0 ? 100.0 : 0.0);
         }
         unset($lot_ref);
@@ -368,20 +369,29 @@ class AnalyseChantierCalcul
         }
 
         $disp_total    = 0.0;
+        $orph_total    = 0.0;
         $disp_by_month = array();
         $disp_by_lot   = array();
+        $orph_by_lot   = array();
         $sql_c = "SELECT fac, facdet, fac_type, mois, account_number, is_same_tier, statut_lien, total_ht "
                . "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE projet = ".$pid." AND entity = ".((int) $conf->entity);
         if (($res_c = $this->db->query($sql_c))) {
             while ($o = $this->db->fetch_object($res_c)) {
-                if ((int) $o->is_same_tier !== 1 || (string) $o->statut_lien === 'ORPHELIN') { continue; }
+                if ((int) $o->is_same_tier !== 1) { continue; }
                 $acc = (string) $o->account_number;
                 if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
-                $net = $this->parent->getNetLineTotalHT((int) $o->facdet, (int) $o->fac_type, (float) $o->total_ht);
-                $ym  = (string) $o->mois;
+                $net   = $this->parent->getNetLineTotalHT((int) $o->facdet, (int) $o->fac_type, (float) $o->total_ht);
+                $ym    = (string) $o->mois;
+                $lname = $fac_to_lot[(int) $o->fac] ?? '';
+
+                if ((string) $o->statut_lien === 'ORPHELIN') {
+                    $orph_total += $net;
+                    if ($lname !== '') { $orph_by_lot[$lname] = ($orph_by_lot[$lname] ?? 0.0) + $net; }
+                    continue;
+                }
+
                 $disp_total += $net;
                 $disp_by_month[$ym] = ($disp_by_month[$ym] ?? 0.0) + $net;
-                $lname = $fac_to_lot[(int) $o->fac] ?? '';
                 if ($lname !== '') { $disp_by_lot[$lname] = ($disp_by_lot[$lname] ?? 0.0) + $net; }
             }
         }
@@ -389,24 +399,32 @@ class AnalyseChantierCalcul
         ksort($disp_by_month);
         foreach ($disp_by_month as $k => $v) { $disp_by_month[$k] = round($v, 2); }
         foreach ($disp_by_lot as $k => $v) { $disp_by_lot[$k] = round($v, 2); }
-        return array('disp_total' => round($disp_total, 2), 'disp_by_month' => $disp_by_month, 'disp_by_lot' => $disp_by_lot);
+        foreach ($orph_by_lot as $k => $v) { $orph_by_lot[$k] = round($v, 2); }
+        return array(
+            'disp_total'    => round($disp_total, 2),
+            'orph_total'    => round($orph_total, 2),
+            'disp_by_month' => $disp_by_month,
+            'disp_by_lot'   => $disp_by_lot,
+            'orph_by_lot'   => $orph_by_lot,
+        );
     }
 
-    /** @return array{label: string, badge: string, pct: float} */
+    /** @return array{label: string, badge: string, pct: float, orphan_ht: float} */
     public function classifyProjectProgress(Project $proj, ?array $mv = null): array
     {
         $mv       = $mv ?? $this->computeProjectMarketValues($proj);
         $tot_marc = (float) ($mv['totals']['grand_total_ht'] ?? 0.0);
         $disp     = $this->getProjectDispFacBreakdown($proj, $mv['lots'] ?? array());
         $tot_disp = (float) $disp['disp_total'];
+        $tot_orph = (float) $disp['orph_total'];
         if ($tot_marc <= 0.0 && $tot_disp <= 0.0) {
-            return array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0);
+            return array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0, 'orphan_ht' => $tot_orph);
         }
         $pct = ($tot_marc > 0.0) ? round(($tot_disp / $tot_marc) * 100.0, 1) : 100.0;
-        if ($pct >= 100.0) { return array('label' => 'Terminé', 'badge' => 'badge-status6', 'pct' => $pct); }
-        if ($pct >= 95.0)  { return array('label' => 'FAE', 'badge' => 'badge-status4', 'pct' => $pct); }
-        if ($pct > 0.0)    { return array('label' => 'En cours', 'badge' => 'badge-status1', 'pct' => $pct); }
-        return array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0);
+        if ($pct >= 100.0) { return array('label' => 'Terminé', 'badge' => 'badge-status6', 'pct' => $pct, 'orphan_ht' => $tot_orph); }
+        if ($pct >= 95.0)  { return array('label' => 'FAE', 'badge' => 'badge-status4', 'pct' => $pct, 'orphan_ht' => $tot_orph); }
+        if ($pct > 0.0)    { return array('label' => 'En cours', 'badge' => 'badge-status1', 'pct' => $pct, 'orphan_ht' => $tot_orph); }
+        return array('label' => 'Non démarré', 'badge' => 'badge-status0', 'pct' => 0.0, 'orphan_ht' => $tot_orph);
     }
 
     public function attachProjectsStatus(array &$projets, int $project_id = 0): void

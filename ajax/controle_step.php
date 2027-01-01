@@ -67,15 +67,19 @@ if ($step === 'header') {
         ? '<a href="'.DOL_URL_ROOT.'/projet/card.php?id='.$pid.'"><strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']).'</a>'
         : '<strong>'.dol_escape_htmltag($p['ref']).'</strong> - '.dol_escape_htmltag($p['titre']);
 
-    $raw_st     = $p['status_label'] ?? 'Non démarré';
-    $st_trans   = isset($status_key_map[$raw_st]) ? $langs->trans($status_key_map[$raw_st]) : $raw_st;
+    $raw_st      = $p['status_label'] ?? 'Non démarré';
+    $st_trans    = isset($status_key_map[$raw_st]) ? $langs->trans($status_key_map[$raw_st]) : $raw_st;
     $market_mode = (string) ($p['market_mode'] ?? 'os');
     $mode_badge  = ($pid > 0)
         ? (($market_mode === 'devis_seul')
             ? ' <span class="badge badge-status1 marginleftonly">Base : Devis signés/facturés (sans OS)</span>'
             : ' <span class="badge badge-status4 marginleftonly">Base : Marché OS + Avenants</span>')
         : '';
-    $badge_html  = ' <span class="badge '.dol_escape_htmltag($p['status_badge']).' marginleftonly">'.dol_escape_htmltag($st_trans).' ('.price($p['progress_pct']).' %)</span>'.$mode_badge;
+    $orph_ht    = (float) ($p['orphan_ht'] ?? 0.0);
+    $orph_badge = ($pid > 0 && abs($orph_ht) >= $analyse->getSeuilEcart())
+        ? ' <a href="'.dol_buildpath('/analysechantier/tabs/devis_tache_st.php', 1).'?id='.$pid.'" class="badge badge-status8 marginleftonly" style="text-decoration:none;" title="Des lignes de factures clients ne sont pas rattachées à un devis/tâche ('.price($orph_ht).' € HT). Cliquez pour affecter."><span class="fas fa-exclamation-triangle paddingright"></span>Dispatch incomplet ('.price($orph_ht).' € orphelins)</a>'
+        : '';
+    $badge_html  = ' <span class="badge '.dol_escape_htmltag($p['status_badge']).' marginleftonly">'.dol_escape_htmltag($st_trans).' ('.price($p['progress_pct']).' %)</span>'.$mode_badge.$orph_badge;
 
     ob_start();
     print '<div class="fichecenter" id="ac-proj-block-'.$pid.'">';

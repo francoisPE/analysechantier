@@ -271,8 +271,8 @@ class AnalyseChantierDispatch
         $fac = array();
         $faf = array();
 
-        $sql_fac  = "SELECT fac, fac_ref, datef, mois, facdet, description, qty, total_ht, account_number, projet, projet_ref, projet_titre ";
-        $sql_fac .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent;
+        $sql_fac  = "SELECT fac, fac_ref, fac_type, datef, mois, facdet, description, qty, total_ht, account_number, projet, projet_ref, projet_titre ";
+        $sql_fac .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent." AND (projet = 0 OR is_same_tier = 1)";
         if ($project_id > 0) { $sql_fac .= " AND projet = ".$project_id; }
         $sql_fac .= " ORDER BY datef DESC, fac_ref DESC, facdet ASC";
         $res_fac = $this->db->query($sql_fac);
@@ -280,6 +280,7 @@ class AnalyseChantierDispatch
             while ($obj = $this->db->fetch_object($res_fac)) {
                 $acc = (string) $obj->account_number;
                 if ($this->parent->getFacSpecialType($acc) === null && str_starts_with($acc, '7')) {
+                    $obj->net_ht = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
                     $fac[] = $obj;
                 }
             }

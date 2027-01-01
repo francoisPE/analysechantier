@@ -344,7 +344,11 @@ class AnalyseChantier
         foreach ($lots as $idx => $lot) {
             $pct_lot       = (float) ($lot['progress_pct'] ?? 0.0);
             $df_lot        = (float) ($lot['disp_fac_ht'] ?? 0.0);
+            $orph_lot      = (float) ($lot['orphan_ht'] ?? 0.0);
             $lot_prog_html = '<div style="margin-top:4px;"><span class="badge '.($pct_lot >= 100.0 ? 'badge-status6' : ($pct_lot >= 95.0 ? 'badge-status4' : ($pct_lot > 0.0 ? 'badge-status1' : 'badge-status0'))).'" title="FAC rattachées par dev : '.price($df_lot).' € / Marché : '.price((float) $lot['retained']).' €">Avancement : '.price($pct_lot).' %</span></div>';
+            $lot_orph_html = (abs($orph_lot) >= 0.01)
+                ? '<div style="margin-top:3px;"><span class="badge badge-status8" title="Montant non dispatché sur ce lot">Dispatch incomplet ('.price($orph_lot).' €)</span></div>'
+                : '';
             $ec_lot = (float) ($lot['ecart_ht'] ?? 0.0);
             $badge_lot = !empty($lot['is_ok']) ? '<span class="badge badge-status4">OK</span>' : '<span class="badge badge-status8">Écart '.price($ec_lot).' €</span>';
             $fac_cell_html = $renderDocItemsCell($lot['fac_items'] ?? array(), DOL_URL_ROOT.'/compta/facture/card.php?facid=', (float) ($lot['fac_ht'] ?? 0.0));
@@ -357,7 +361,7 @@ class AnalyseChantier
             }
 
             $html .= '<tr class="oddeven">';
-            $html .= '<td class="valigntop"><strong>'.dol_escape_htmltag((string) $lot['cycle_ref']).'</strong>'.$lot_prog_html.'</td>';
+            $html .= '<td class="valigntop"><strong>'.dol_escape_htmltag((string) $lot['cycle_ref']).'</strong>'.$lot_prog_html.$lot_orph_html.'</td>';
             if (!$use_rowspan) {
                 $html .= '<td class="valigntop">'.$renderDocItemsCell($lot['devis_items'] ?? array(), DOL_URL_ROOT.'/comm/propal/card.php?id=', (float) ($lot['devis_ht'] ?? 0.0)).'</td>';
             } elseif ($idx === 0) {

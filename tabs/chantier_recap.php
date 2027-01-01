@@ -93,8 +93,12 @@ $market_mode    = (string) ($market_values['mode'] ?? 'os');
 $mode_badge     = ($market_mode === 'devis_seul')
     ? '<span class="badge badge-status1 marginleftonly">Base : Devis signés/facturés (sans OS)</span>'
     : '<span class="badge badge-status4 marginleftonly">Base : Marché OS + Avenants</span>';
+$orph_ht        = (float) ($status_info['orphan_ht'] ?? 0.0);
+$orph_badge     = (abs($orph_ht) >= $analyse->getSeuilEcart())
+    ? ' <a href="'.dol_buildpath('/analysechantier/tabs/devis_tache_st.php', 1).'?id='.$id.'" class="badge badge-status8 marginleftonly" style="text-decoration:none;" title="Des lignes de factures clients ne sont pas rattachées à un devis/tâche ('.price($orph_ht).' € HT). Cliquez pour affecter."><span class="fas fa-exclamation-triangle paddingright"></span>Dispatch incomplet ('.price($orph_ht).' € orphelins)</a>'
+    : '';
 
-print '<div style="margin-bottom:6px;"><strong>'.$langs->trans('GlobalProgressState').' :</strong> <span class="badge '.dol_escape_htmltag($status_info['badge']).'">'.dol_escape_htmltag($st_trans).' ('.price($status_info['pct']).' %)</span>'.$mode_badge.'</div>';
+print '<div style="margin-bottom:6px;"><strong>'.$langs->trans('GlobalProgressState').' :</strong> <span class="badge '.dol_escape_htmltag($status_info['badge']).'">'.dol_escape_htmltag($st_trans).' ('.price($status_info['pct']).' %)</span>'.$mode_badge.$orph_badge.'</div>';
 print $analyse->renderMarketLotsHeader($market_values['lots'] ?? array(), $market_values['totals'] ?? array());
 print load_fiche_titre($langs->trans('ChantierRecapTitle'), '', 'supplier_invoice');
 // Filtres période

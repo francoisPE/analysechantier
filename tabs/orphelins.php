@@ -15,24 +15,26 @@ $can_write = $user->hasRight('analysechantier', 'project', 'write');
 
 $langs->loadLangs(array("bills", "suppliers", "projects", "accountancy", "analysechantier@analysechantier"));
 
-$action  = GETPOST('action', 'aZ09');
-$form    = new Form($db);
-$analyse = new AnalyseChantier($db);
+$project_id = GETPOSTINT('id');
+$action     = GETPOST('action', 'aZ09');
+$form       = new Form($db);
+$analyse    = new AnalyseChantier($db);
 
 if ($action === 'save_orphans' && $can_write) {
     $total_saved = 0;
-    if ($user->rights->facture->creer && GETPOSTISSET('fac_linktask')) {
+    if ($user->hasRight('facture', 'creer') && GETPOSTISSET('fac_linktask')) {
         $total_saved += $analyse->saveExtrafieldLinks('facturedet', GETPOST('fac_linktask', 'array'), true);
     }
-    if ($user->rights->fournisseur->facture->creer && GETPOSTISSET('faf_linktask')) {
+    if ($user->hasRight('fournisseur', 'facture', 'creer') && GETPOSTISSET('faf_linktask')) {
         $total_saved += $analyse->saveExtrafieldLinks('facture_fourn_det', GETPOST('faf_linktask', 'array'), true);
     }
     if ($total_saved > 0) {
         setEventMessages($total_saved.' '.$langs->trans("RecordModifiedSuccessfully"), null, 'mesgs');
+        $analyse->syncDirtyCache();
     }
 }
 
-$orphans  = $analyse->getOrphanLines();
+$orphans  = $analyse->getOrphanLines($project_id);
 $fac_list = $orphans['fac'] ?? array();
 $faf_list = $orphans['faf'] ?? array();
 
@@ -63,26 +65,30 @@ print '<th>'.$langs->trans("Project").'</th><th>'.$langs->trans("Bill").'</th><t
 print '<th>'.$langs->trans("Description").'</th><th class="right">'.$langs->trans("TotalHT").'</th><th>'.$langs->trans("TargetTaskCol").'</th>';
 print '</tr>';
 
+$can_edit_fac = ($can_write && $user->hasRight('facture', 'creer'));
+$can_edit_faf = ($can_write && $user->hasRight('fournisseur', 'facture', 'creer'));
+
 if (empty($fac_list)) {
     print '<tr class="oddeven"><td colspan="7" class="opacitymedium">'.$langs->trans("NoOrphanFac").'</td></tr>';
 } else {
     foreach ($fac_list as $l) {
         $pid       = (int) $l->projet;
         $proj_html = ($pid > 0)
-            ? '<a href="'.DOL_URL_ROOT.'/projet/card.php?id='.$pid.'" target="_blank"><strong>'.dol_escape_htmltag($l->projet_ref).'</strong></a>'
+            ? '<a href="'.dol_buildpath('/analysechantier/tabs/devis_tache_st.php', 1).'?id='.$pid.'" title="Ouvrir l\'onglet Devis / Tâches du projet"><strong>'.dol_escape_htmltag((string) $l->projet_ref).'</strong></a>'
+              .' <a href="'.DOL_URL_ROOT.'/projet/card.php?id='.$pid.'" target="_blank" class="opacitymedium" title="Fiche projet"><span class="fas fa-external-link-alt"></span></a>'
             : '<span class="badge badge-status8">'.$langs->trans("None").'</span>';
-        $fac_url   = DOL_URL_ROOT.'/compta/facture/card.php?facid='.$l->fac;
+        $fac_url   = DOL_URL_ROOT.'/compta/facture/card.php?facid='.((int) $l->fac);
 
         print '<tr class="oddeven">';
-        print '<td>'.$proj_html.'</td>';
-        print '<td><a href="'.$fac_url.'" target="_blank"><strong>'.dol_escape_htmltag($l->fac_ref).'</strong></a></td>';
-        print '<td>'.dol_print_date($db->jdate($l->datef), 'day').'</td>';
-        print '<td><code>'.dol_escape_htmltag($l->account_number).'</code></td>';
-        print '<td>'.dol_htmlentitiesbr(dol_trunc($l->description, 120)).'</td>';
-        print '<td class="right"><strong>'.price($l->total_ht).' €</strong></td>';
+        print '<td class="nowraponall">'.$proj_html.'</td>';
+        print '<td class="nowraponall"><a href="'.$fac_url.'" target="_blank"><strong>'.dol_escape_htmltag((string) $l->fac_ref).'</strong></a></td>';
+        print '<td class="nowraponall">'.dol_print_date($db->jdate($l->datef), 'day').'</td>';
+        print '<td><code>'.dol_escape_htmltag((string) $l->account_number).'</code></td>';
+        print '<td>'.dol_htmlentitiesbr(dol_trunc((string) $l->description, 120)).'</td>';
+        print '<td class="right nowraponall"><strong>'.price((float) ($l->net_ht ?? $l->total_ht)).' €</strong></td>';
         print '<td>';
-        if ($pid > 0 && $can_write) {
-            print $form->selectarray('fac_linktask['.$l->facdet.']', $getTasksForProj($pid), 0, 0, 0, 0, '', 0, 0, 0, '', 'minwidth200 maxwidth350');
+        if ($pid > 0 && $can_edit_fac) {
+            print $form->selectarray('fac_linktask['.((int) $l->facdet).']', $getTasksForProj($pid), 0, 0, 0, 0, '', 0, 0, 0, '', 'minwidth200 maxwidth350');
         } else {
             print '<span class="opacitymedium">-</span>';
         }
@@ -118,7 +124,7 @@ if (empty($faf_list)) {
         print '<td>'.dol_htmlentitiesbr(dol_trunc($l->description, 120)).'</td>';
         print '<td class="right"><strong>'.price($l->total_ht).' €</strong></td>';
         print '<td>';
-        if ($pid > 0 && $user->rights->fournisseur->facture->creer) {
+        if ($pid > 0 && $can_edit_faf))
             print $form->selectarray('faf_linktask['.$l->fafdet.']', $getTasksForProj($pid), 0, 0, 0, 0, '', 0, 0, 0, '', 'minwidth200 maxwidth350');
         } else {
             print '<span class="opacitymedium">-</span>';

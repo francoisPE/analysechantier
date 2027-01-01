@@ -134,6 +134,7 @@ class AnalyseChantierControle
             'status_label'          => $info['st']['label'],
             'status_badge'          => $info['st']['badge'],
             'progress_pct'          => $info['st']['pct'],
+            'orphan_ht'             => (float) ($info['st']['orphan_ht'] ?? 0.0),
             'market_mode'           => $mv['mode'] ?? 'os',
             'market_lots'           => $mv['lots'] ?? array(),
             'market_totals'         => $totals,

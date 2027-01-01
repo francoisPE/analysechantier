@@ -77,7 +77,10 @@ if ($action === 'save_links' && $can_write) {
     $links_st   = GETPOST('linksoustraitance', 'array');
     $u1         = $analyse->dispatch->saveExtrafieldColumn('propaldet', 'linktask', $links_task, true);
     $u2         = $analyse->dispatch->saveExtrafieldColumn('propaldet', 'linksoustraitance', $links_st, false);
-    setEventMessages($langs->trans('LinksSavedCount', max($u1, $u2)), null, 'mesgs');
+    $u3         = ($user->hasRight('facture', 'creer') && GETPOSTISSET('fac_linktask'))
+        ? $analyse->saveExtrafieldLinks('facturedet', GETPOST('fac_linktask', 'array'), true)
+        : 0;
+    setEventMessages($langs->trans('LinksSavedCount', max($u1, $u2) + $u3), null, 'mesgs');
     header("Location: ".$_SERVER['PHP_SELF']."?id=".$object->id);
     exit;
 }
@@ -94,18 +97,49 @@ dol_banner_tab($object, 'ref', $linkback, 1, 'ref', 'ref');
 print '<div class="fichecenter"><div class="underbanner clearboth"></div></div>';
 print dol_get_fiche_end();
 
-$tasks_options = $analyse->getProjectTasksOptions($object->id, $langs->trans('SelectTaskPlaceholder'));
-$st_options    = $analyse->dispatch->getSoustraitanceProductsOptions($langs->trans('SelectStProductPlaceholder'));
-$propals       = $analyse->getPropalLinesByProject($object->id);
+$tasks_options     = $analyse->getProjectTasksOptions($object->id, $langs->trans('SelectTaskPlaceholder'));
+$st_options        = $analyse->dispatch->getSoustraitanceProductsOptions($langs->trans('SelectStProductPlaceholder'));
+$propals           = $analyse->getPropalLinesByProject($object->id);
+$orphan_facs       = $analyse->getOrphanLines((int) $object->id)['fac'] ?? array();
+$can_edit_fac      = ($can_write && $user->hasRight('facture', 'creer'));
+$has_any_form_data = (!empty($propals) || !empty($orphan_facs));
+
+if ($has_any_form_data) {
+    print '<form id="ac-save-links-form" method="POST" action="'.$_SERVER['PHP_SELF'].'?id='.$object->id.'" style="padding-bottom:54px;">';
+    print '<input type="hidden" name="token" value="'.newToken().'">';
+    print '<input type="hidden" name="action" value="save_links">';
+}
+
+if (!empty($orphan_facs)) {
+    print '<div class="fichecenter" style="margin-bottom:18px; padding:10px 12px; background:#fff8f6; border:1px solid #e6b0aa; border-left:4px solid #b30000; border-radius:4px;">';
+    print '<div class="titre" style="color:#8f0000; margin-bottom:6px;"><span class="fas fa-exclamation-triangle paddingright"></span><strong>Lignes de factures clients non rattachées à un devis/tâche ('.count($orphan_facs).')</strong></div>';
+    print '<div class="opacitymedium small" style="margin-bottom:8px;">Ces lignes de factures clients du projet n\'ont pas pu être reliées automatiquement à un devis. Affectez-les directement à une tâche (ou <em>Hors tâche</em>) puis cliquez sur Enregistrer.</div>';
+    print '<div class="div-table-responsive-no-min">';
+    print '<table class="noborder centpercent" style="margin-bottom:0; background:#ffffff;">';
+    print '<tr class="liste_titre"><th>'.$langs->trans('Bill').'</th><th>'.$langs->trans('Date').'</th><th>'.$langs->trans('AccountCol').'</th><th>'.$langs->trans('Description').'</th><th class="right">'.$langs->trans('TotalHT').'</th><th>'.$langs->trans('TargetProjectTask').'</th></tr>';
+    foreach ($orphan_facs as $of) {
+        $fac_url = DOL_URL_ROOT.'/compta/facture/card.php?facid='.((int) $of->fac);
+        print '<tr class="oddeven">';
+        print '<td class="nowraponall"><a href="'.$fac_url.'" target="_blank"><strong>'.dol_escape_htmltag((string) $of->fac_ref).'</strong></a></td>';
+        print '<td class="nowraponall">'.dol_print_date($db->jdate($of->datef), 'day').'</td>';
+        print '<td><code>'.dol_escape_htmltag((string) $of->account_number).'</code></td>';
+        print '<td style="white-space:normal; word-break:break-word;">'.dol_htmlentitiesbr(dol_trunc((string) $of->description, 140)).'</td>';
+        print '<td class="right nowraponall"><strong>'.price((float) ($of->net_ht ?? $of->total_ht)).' €</strong></td>';
+        print '<td>';
+        if ($can_edit_fac) {
+            print $form->selectarray('fac_linktask['.((int) $of->facdet).']', $tasks_options, 0, 0, 0, 0, '', 0, 0, 0, '', 'flat widthcentpercentminusx');
+        } else {
+            print '<span class="opacitymedium">-</span>';
+        }
+        print '</td></tr>';
+    }
+    print '</table></div></div>';
+}
 
 print load_fiche_titre($langs->trans('DevisTachesStTitle'), '', 'propal');
 if (empty($propals)) {
     print '<div class="opacitymedium">'.$langs->trans('NoQuoteForProjectTier').'</div>';
 } else {
-    print '<form id="ac-save-links-form" method="POST" action="'.$_SERVER['PHP_SELF'].'?id='.$object->id.'" style="padding-bottom:54px;">';
-    print '<input type="hidden" name="token" value="'.newToken().'">';
-    print '<input type="hidden" name="action" value="save_links">';
-
     $first_block = true;
 
     foreach ($propals as $pid => $prop) {
