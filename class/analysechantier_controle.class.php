@@ -248,7 +248,8 @@ class AnalyseChantierControle
             $type === 'autre_tiers'                  => $cat->calcAutreTiers($projet_id, $mois),
             $type === 'tab_fac_autre_tiers'          => $cat->calcTabFacAutreTiers($projet_id, $mois),
             default                                  => array('total' => 0.0, 'items' => array()),
-        };
+            };
+        }
 
         return $res['items'];
     }

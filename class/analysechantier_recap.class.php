@@ -326,39 +326,59 @@ class AnalyseChantierRecap
         $sql_faf .= "LEFT JOIN ".MAIN_DB_PREFIX."product prod ON prod.rowid = fd.fk_product ";
         $sql_faf .= "WHERE COALESCE(f.fk_projet, cde.fk_projet, 0) = ".$project_id." AND f.entity = ".$ent;
         $res_faf = $this->db->query($sql_faf);
+        $res_faf = $this->db->query($sql_faf);
         if ($res_faf) {
             while ($obj = $this->db->fetch_object($res_faf)) {
-                $pid = (int) $obj->projet;
-                $ym  = (string) $obj->mois;
-                $acc = (string) $obj->account_number;
-                if ($this->parent->getFacSpecialType($acc) !== null) { continue; }
+                if (!in_array((int) $obj->product_type, array(0, 1), true)) { continue; }
+                if (!empty($obj->fk_remise_except) && (int) $obj->fk_remise_except > 0) { continue; }
+                $acc = $this->parent->resolveLineAccountNumber($obj, 'buy');
+                if ($this->parent->isCotraitanceAccount($acc)) { continue; }
+                $is_cie = ($this->parent->getFacSpecialType($acc) === 'cie');
+                if (!$is_cie && !str_starts_with($acc, '6')) { continue; }
 
-                $net = (float) $obj->total_ht;
-                $this->ensureRollingProject($projets, $pid, $obj->projet_ref, $obj->projet_titre, $months);
-                $active_ym[$pid][$ym] = true;
-                if ($obj->statut_lien === 'ORPHELIN') {
-                    $projets[$pid]['data']['alerts'][$ym]['has_alert_faf'] = true;
+                if ($this->parent->isInterimAccount($acc)) {
+                    $pkey   = 'Z_INTERIM';
+                    $plabel = 'Intérimaires';
+                } elseif ($is_cie) {
+                    $pkey   = 'Z_CIE';
+                    $plabel = 'CIE';
+                } else {
+                    $fk_prod = (int) ($obj->fk_product ?? 0);
+                    $pkey    = ($fk_prod > 0) ? 'P_'.$fk_prod : 'P_LIBRE';
+                    $plabel  = ($fk_prod > 0) ? (trim(($obj->prod_ref ?? '').' - '.($obj->prod_label ?? ''), ' -') ?: 'Produit #'.$fk_prod) : $langs->trans('PurchasesWithoutProduct');
                 }
 
-                if (!$this->parent->isCotraitanceAccount($acc) && $this->parent->getFacSpecialType($acc) !== 'cie' && str_starts_with($acc, '6')) {
-                    if ($this->parent->isInterimAccount($acc)) {
-                        $pkey   = 'Z_INTERIM';
-                        $plabel = 'Intérimaires';
-                    } else {
-                        $fk_prod = (int) ($obj->prod_id ?? 0);
-                        $pkey    = ($fk_prod > 0) ? 'P_'.$fk_prod : 'P_LIBRE';
-                        $plabel  = ($fk_prod > 0) ? (trim(($obj->prod_ref ?? '').' - '.($obj->prod_label ?? ''), ' -') ?: 'Produit #'.$fk_prod) : $langs->trans('PurchasesWithoutProduct');
-                    }
+                $tid = (int) $obj->raw_linktask;
+                if ($tid === 0) { $tid = ($nb_tasks === 1 && $unique_task_id !== null) ? $unique_task_id : -1; }
+                if (!isset($tasks_list[$tid])) { $tid = -1; }
 
-                    $faf_products[$pkey] = $plabel;
-                    if (!isset($synthese['faf_products'][$pkey])) {
-                        $synthese['faf_products'][$pkey] = array('label' => $plabel, 'months' => array_fill_keys($months, 0.0));
-                    }
-                    if (!isset($projets[$pid]['data']['faf_products'][$pkey])) {
-                        $projets[$pid]['data']['faf_products'][$pkey] = array('label' => $plabel, 'months' => array_fill_keys($months, 0.0));
-                    }
-                    $synthese['faf_products'][$pkey]['months'][$ym]              += $net;
-                    $projets[$pid]['data']['faf_products'][$pkey]['months'][$ym] += $net;
+                $catalog[0][$pkey]    = $plabel;
+                $catalog[$tid][$pkey] = $plabel;
+                if (!isset($complet[$pkey])) { $complet[$pkey] = $initRow(); }
+                if (!isset($by_task[$tid][$pkey])) { $by_task[$tid][$pkey] = $initRow(); }
+
+                $amt = (float) $obj->total_ht;
+                if ((int) $obj->faf_type === FactureFournisseur::TYPE_DEPOSIT) {
+                    $complet[$pkey]['acompte']       += $amt;
+                    $by_task[$tid][$pkey]['acompte'] += $amt;
+                    continue;
+                }
+                if ((int) $obj->fk_statut === 0) {
+                    $complet[$pkey]['brouillon']       += $amt;
+                    $by_task[$tid][$pkey]['brouillon'] += $amt;
+                    continue;
+                }
+                if ((int) $obj->fk_statut <= 0) { continue; }
+
+                $complet[$pkey]['cumul_total']       += $amt;
+                $by_task[$tid][$pkey]['cumul_total'] += $amt;
+                $ym_f = (string) $obj->mois;
+                if (isset($months_set[$ym_f])) {
+                    $complet[$pkey]['months'][$ym_f]       += $amt;
+                    $by_task[$tid][$pkey]['months'][$ym_f] += $amt;
+                } elseif ($ym_f !== '' && $ym_f < $first_ym) {
+                    $complet[$pkey]['avant_debut']       += $amt;
+                    $by_task[$tid][$pkey]['avant_debut'] += $amt;
                 }
             }
         }
@@ -586,171 +606,4 @@ class AnalyseChantierRecap
 
         return $saved;
     }
-
-    public function saveUsersInterimExtrafield(array $user_flags): int
-    {
-        $updated = 0;
-        $ext_tbl = MAIN_DB_PREFIX.'user_extrafields';
-        foreach ($user_flags as $uid_raw => $flag_raw) {
-            $uid  = (int) $uid_raw;
-            $flag = ((int) $flag_raw === 1) ? 1 : 0;
-            if ($uid <= 0) { continue; }
-            $res = $this->db->query("SELECT rowid, COALESCE(interimaire, 0) AS cur FROM ".$ext_tbl." WHERE fk_object = ".$uid);
-            if ($res && $this->db->num_rows($res) > 0) {
-                if ((int) $this->db->fetch_object($res)->cur !== $flag && $this->db->query("UPDATE ".$ext_tbl." SET interimaire = ".$flag." WHERE fk_object = ".$uid)) {
-                    $updated++;
-                }
-            } elseif ($flag === 1 && $this->db->query("INSERT INTO ".$ext_tbl." (fk_object, interimaire) VALUES (".$uid.", 1)")) {
-                $updated++;
-            }
-        }
-        return $updated;
-    }
-
-    private function detectUserDuplicates(array &$users): void
-    {
-        $norm = static function (string $fn, string $ln): string {
-            $s = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', trim($fn.' '.$ln)) ?: trim($fn.' '.$ln);
-            $parts = array_values(array_filter(explode(' ', trim((string) preg_replace('/[^a-z0-9 ]+/', ' ', strtolower($s))))));
-            sort($parts);
-            return implode(' ', $parts);
-        };
-        foreach ($users as &$u) { $u['norm'] = $norm($u['firstname'], $u['lastname']); $u['duplicates'] = array(); $u['dup_interim'] = false; }
-        unset($u);
-        $ids = array_keys($users);
-        for ($i = 0, $n = count($ids); $i < $n; $i++) {
-            $u1 = &$users[$ids[$i]];
-            if (strlen($u1['norm']) < 4) { continue; }
-            for ($j = $i + 1; $j < $n; $j++) {
-                $u2 = &$users[$ids[$j]];
-                if (strlen($u2['norm']) >= 4 && ($u1['norm'] === $u2['norm'] || (abs(strlen($u1['norm']) - strlen($u2['norm'])) <= 2 && levenshtein($u1['norm'], $u2['norm']) <= 2))) {
-                    $u1['duplicates'][] = $u2['fullname'].' (#'.$u2['id'].')';
-                    $u2['duplicates'][] = $u1['fullname'].' (#'.$u1['id'].')';
-                    if ($u2['is_interim']) { $u1['dup_interim'] = true; }
-                    if ($u1['is_interim']) { $u2['dup_interim'] = true; }
-                }
-            }
-        }
-    }
-
-    /**
-     * Rapport de contrôle des intérimaires :
-     * 1. Liste des utilisateurs reconnus intérimaires (job = 'INTERIMAIRE' ou extrafield interimaire = 1) et leurs heures exclues
-     * 2. Comparatif par projet et mois entre les heures intérimaires exclues et les factures d'intérim (compte 621%)
-     * @return array<string, mixed>
-     */
-    public function getInterimVerificationReport(string $end_ym, int $nb_prev_months = 6, int $project_id = 0): array
-    {
-        global $conf;
-        $months     = $this->parent->calcul->buildMonthsWindow($end_ym, $nb_prev_months, true);
-        $months_set = array_flip($months);
-        $in_months  = "'".implode("','", array_map(fn(string $m): string => $this->db->escape($m), $months))."'";
-        $ent        = (int) $conf->entity;
-        $cout_h     = $this->parent->getCoutHoraireMoyen();
-
-        // Remplacer la section 1 de getInterimVerificationReport() par :
-        $audit_users = array();
-        $sql_u  = "SELECT u.rowid, u.login, u.lastname, u.firstname, u.job, u.statut, COALESCE(ue.interimaire, 0) AS ef_interim, ";
-        $sql_u .= "COALESCE((SELECT SUM(element_duration)/3600 FROM ".MAIN_DB_PREFIX."element_time WHERE elementtype='task' AND fk_user=u.rowid), 0) AS h_tot ";
-        $sql_u .= "FROM ".MAIN_DB_PREFIX."user u LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields ue ON ue.fk_object = u.rowid ";
-        $sql_u .= "WHERE u.entity IN (0, ".$ent.") ORDER BY u.lastname ASC, u.firstname ASC";
-        if (($res_u = $this->db->query($sql_u))) {
-            while ($ou = $this->db->fetch_object($res_u)) {
-                $is_job = (strtoupper(trim((string) $ou->job)) === 'INTERIMAIRE');
-                $is_ef  = ((int) $ou->ef_interim === 1);
-                if (!$is_job && !$is_ef && (float) $ou->h_tot <= 0.0) { continue; }
-                $audit_users[(int) $ou->rowid] = array(
-                    'id' => (int) $ou->rowid, 'login' => (string) $ou->login, 'firstname' => (string) $ou->firstname, 'lastname' => (string) $ou->lastname,
-                    'fullname' => dolGetFirstLastname($ou->firstname, $ou->lastname), 'job' => (string) $ou->job, 'ef_interim' => (int) $ou->ef_interim,
-                    'is_interim' => ($is_job || $is_ef), 'statut' => (int) $ou->statut, 'hours' => 0.0, 'hours_total' => (float) $ou->h_tot,
-                );
-            }
-        }
-        $this->detectUserDuplicates($audit_users);
-        uasort($audit_users, static fn($a, $b) => (($b['is_interim'] || $b['dup_interim']) <=> ($a['is_interim'] || $a['dup_interim'])) ?: strcmp($a['fullname'], $b['fullname']));
-
-
-        $by_project = array();
-        $ensureProj = static function (int $pid, string $ref, string $title) use (&$by_project, $months): void {
-            if (!isset($by_project[$pid])) {
-                $by_project[$pid] = array(
-                    'id'          => $pid,
-                    'ref'         => $ref ?: 'SANS-PROJ',
-                    'titre'       => $title ?: 'Sans projet rattaché',
-                    'hours'       => array_fill_keys($months, 0.0),
-                    'hours_valor' => array_fill_keys($months, 0.0),
-                    'faf_ht'      => array_fill_keys($months, 0.0),
-                    'faf_items'   => array(),
-                );
-            }
-        };
-
-        // 2. Heures pointées par ces intérimaires sur les tâches des projets
-        $sql_t  = "SELECT et.fk_user, et.element_date, et.element_duration, p.rowid AS pid, p.ref AS pref, p.title AS ptitle ";
-        $sql_t .= "FROM ".MAIN_DB_PREFIX."element_time et ";
-        $sql_t .= "INNER JOIN ".MAIN_DB_PREFIX."projet_task t ON t.rowid = et.fk_element ";
-        $sql_t .= "INNER JOIN ".MAIN_DB_PREFIX."projet p ON p.rowid = t.fk_projet ";
-        $sql_t .= "INNER JOIN ".MAIN_DB_PREFIX."user u ON u.rowid = et.fk_user ";
-        $sql_t .= "LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields ue ON ue.fk_object = u.rowid ";
-        $sql_t .= "WHERE et.elementtype = 'task' AND p.entity = ".$ent." ";
-        $sql_t .= "AND (UPPER(TRIM(COALESCE(u.job, ''))) = 'INTERIMAIRE' OR COALESCE(ue.interimaire, 0) = 1) ";
-        if ($project_id > 0) {
-            $sql_t .= "AND p.rowid = ".$project_id." ";
-        }
-        $res_t = $this->db->query($sql_t);
-        if ($res_t) {
-            while ($ot = $this->db->fetch_object($res_t)) {
-                $ym = dol_print_date($this->db->jdate($ot->element_date), '%Y-%m');
-                if (!isset($months_set[$ym])) { continue; }
-                $uid = (int) $ot->fk_user;
-                $pid = (int) $ot->pid;
-                $h   = ((float) $ot->element_duration) / 3600.0;
-
-                if (isset($interim_users[$uid])) {
-                    $interim_users[$uid]['hours'] += $h;
-                }
-                $ensureProj($pid, (string) $ot->pref, (string) $ot->ptitle);
-                $by_project[$pid]['hours'][$ym]       += $h;
-                $by_project[$pid]['hours_valor'][$ym] += $h * $cout_h;
-            }
-        }
-
-        // 3. Factures fournisseurs en compte intérimaire (621%)
-        $sql_f  = "SELECT projet, projet_ref, projet_titre, faf, faf_ref, mois, account_number, total_ht ";
-        $sql_f .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task ";
-        $sql_f .= "WHERE mois IN (".$in_months.") AND entity = ".$ent;
-        if ($project_id > 0) {
-            $sql_f .= " AND projet = ".$project_id;
-        }
-        $res_f = $this->db->query($sql_f);
-        if ($res_f) {
-            while ($of = $this->db->fetch_object($res_f)) {
-                $acc = (string) $of->account_number;
-                if (!$this->parent->isInterimAccount($acc)) { continue; }
-                $pid = (int) $of->projet;
-                $ym  = (string) $of->mois;
-                $amt = (float) $of->total_ht;
-
-                $ensureProj($pid, (string) $of->projet_ref, (string) $of->projet_titre);
-                $by_project[$pid]['faf_ht'][$ym] += $amt;
-                $fid = (int) $of->faf;
-                if (!isset($by_project[$pid]['faf_items'][$ym][$fid])) {
-                    $by_project[$pid]['faf_items'][$ym][$fid] = array('id' => $fid, 'ref' => (string) $of->faf_ref, 'ht' => 0.0);
-                }
-                $by_project[$pid]['faf_items'][$ym][$fid]['ht'] += $amt;
-            }
-        }
-
-        uasort($by_project, static fn(array $a, array $b): int => strcmp($a['ref'], $b['ref']));
-
-        return array(
-            'months'        => $months,
-            'audit_users'   => $audit_users,
-            'by_project'    => $by_project,
-            'cout_horaire'  => $cout_h,
-            'heures_jour'   => $this->parent->getHeuresParJour(),
-            'account_pat'   => getDolGlobalString('ANALYSECHANTIER_COMPTES_INTERIM', '621%'),
-        );
-    }
-
 }

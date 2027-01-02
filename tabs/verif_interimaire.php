@@ -110,9 +110,9 @@ print '<tr class="oddeven"><td><strong>Temps intérimaires pointés (chantiers)<
 $tot_gh = array_sum($report['global_hours']);
 foreach ($months as $ym) {
     $h = $report['global_hours'][$ym];
-    print '<td class="right nowraponall">'.($h > 0 ? '<strong>'.price($h).' h</strong> <span class="opacitymedium small">('.price($h / $hj).' j)</span>' : '-').'</td>';
+    print '<td class="right nowraponall">'.($h > 0 ? '<strong>'.round((float) $h).' h</strong> <span class="opacitymedium small">('.price($h / $hj, 0, '', 1, 2, 2).' j)</span>' : '-').'</td>';
 }
-print '<td class="right nowraponall" style="background-color:#f9f9f9;"><strong>'.price($tot_gh).' h</strong> <span class="opacitymedium small">('.price($tot_gh / $hj).' j)</span></td></tr>';
+print '<td class="right nowraponall" style="background-color:#f9f9f9;"><strong>'.round((float) $tot_gh).' h</strong> <span class="opacitymedium small">('.price($tot_gh / $hj, 0, '', 1, 2, 2).' j)</span></td></tr>';
 
 print '<tr class="oddeven"><td class="opacitymedium">Valorisation théorique ('.$report['cout_horaire'].' €/h)</td>';
 $tot_gv = array_sum($report['global_hours_valor']);
@@ -135,9 +135,9 @@ print '<td class="right nowraponall" style="background-color:#eef4fa;"><strong>'
 print '<tr class="liste_total"><td><strong>Coût horaire réel intérim (Factures / Heures)</strong></td>';
 foreach ($months as $ym) {
     $h = $report['global_hours'][$ym]; $f = $report['global_faf_ht'][$ym];
-    print '<td class="right nowraponall">'.($h > 0.01 ? price($f / $h).' €/h' : '-').'</td>';
+    print '<td class="right nowraponall">'.($h > 0.01 ? price($f / $h, 0, '', 1, 2, 2).' €/h' : '-').'</td>';
 }
-print '<td class="right nowraponall">'.($tot_gh > 0.01 ? '<strong>'.price($tot_gf / $tot_gh).' €/h</strong>' : '-').'</td></tr>';
+print '<td class="right nowraponall">'.($tot_gh > 0.01 ? '<strong>'.price($tot_gf / $tot_gh, 0, '', 1, 2, 2).' €/h</strong>' : '-').'</td></tr>';
 print '</table></div>';
 
 // Tableau 3 : Ventilation des heures intérimaires par chantier
@@ -149,8 +149,8 @@ foreach ($by_project as $p) {
     $th = array_sum($p['hours']);
     $plbl = ($p['id'] > 0) ? '<a href="'.dol_buildpath('/analysechantier/tabs/chantier_recap.php', 1).'?id='.$p['id'].'"><strong>'.dol_escape_htmltag($p['ref'].' - '.$p['titre']).'</strong></a>' : '<strong>'.dol_escape_htmltag($p['ref'].' - '.$p['titre']).'</strong>';
     print '<tr class="oddeven"><td>'.$plbl.'</td>';
-    foreach ($months as $ym) { print '<td class="right nowraponall">'.($p['hours'][$ym] > 0 ? price($p['hours'][$ym]).' h' : '-').'</td>'; }
-    print '<td class="right nowraponall" style="background-color:#eef4fa;"><strong>'.price($th).' h</strong> <span class="opacitymedium small">('.price($th / $hj).' j)</span></td></tr>';
+    foreach ($months as $ym) { print '<td class="right nowraponall">'.($p['hours'][$ym] > 0 ? round((float) $p['hours'][$ym]).' h' : '-').'</td>'; }
+    print '<td class="right nowraponall" style="background-color:#eef4fa;"><strong>'.round((float) $th).' h</strong> <span class="opacitymedium small">('.price($th / $hj, 0, '', 1, 2, 2).' j)</span></td></tr>';
 }
 print '</table></div>';
 llxFooter();
