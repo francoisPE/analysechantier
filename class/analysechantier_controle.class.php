@@ -202,6 +202,12 @@ class AnalyseChantierControle
         }
 
         $res = match (true) {
+            $type === 'fac_brute'                    => array('total' => 0.0, 'items' => array_merge(
+                $cat->calcDispFac($projet_id, $mois)['items'],
+                $cat->calcOrphFac($projet_id, $mois)['items'],
+                $cat->calcCotraitanceFac($projet_id, $mois)['items'],
+                $cat->calcAutreTiers($projet_id, $mois)['items']
+            )),
             $type === 'disp_fac'                     => $cat->calcDispFac($projet_id, $mois),
             $type === 'cotraitance_fac'              => $cat->calcCotraitanceFac($projet_id, $mois),
             $type === 'cotraitance'                  => $cat->calcCotraitanceFaf($projet_id, $mois),

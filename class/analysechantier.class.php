@@ -218,40 +218,24 @@ class AnalyseChantier
             return round($val, 2);
         }
 
-        static $net_cache  = array();
-        static $line_cache = array();
+        static $net_cache = array();
         if (isset($net_cache[$facdet_id])) {
             return $net_cache[$facdet_id];
         }
 
-        if (!array_key_exists($facdet_id, $line_cache)) {
-            $l = new FactureLigne($this->db);
-            $line_cache[$facdet_id] = ($l->fetch($facdet_id) > 0) ? $l : null;
-        }
-        $line = $line_cache[$facdet_id];
-        if ($line === null) {
-            $net_cache[$facdet_id] = round($raw_total_ht, 2);
-            return $net_cache[$facdet_id];
+        $line = new FactureLigne($this->db);
+        if ($line->fetch($facdet_id) <= 0) {
+            return $net_cache[$facdet_id] = round($raw_total_ht, 2);
         }
 
-        $cur_pct  = (float) ($line->situation_percent ?? 100.0);
-        $prev_pct = 0.0;
-        $prev_id  = (int) ($line->fk_prev_id ?? 0);
-        if ($prev_id > 0) {
-            if (!array_key_exists($prev_id, $line_cache)) {
-                $pl = new FactureLigne($this->db);
-                $line_cache[$prev_id] = ($pl->fetch($prev_id) > 0) ? $pl : null;
-            }
-            if ($line_cache[$prev_id] !== null) {
-                $prev_pct = (float) ($line_cache[$prev_id]->situation_percent ?? 0.0);
-            }
-        }
-
+        $cur_pct   = (float) ($line->situation_percent ?? 100.0);
+        $prev_pct  = (float) $line->get_prev_progress((int) $line->fk_facture);
         $delta_pct = $cur_pct - $prev_pct;
         $full_ht   = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
-        $net_cache[$facdet_id] = round($full_ht * ($delta_pct / 100.0), 2);
-        return $net_cache[$facdet_id];
+
+        return $net_cache[$facdet_id] = round($full_ht * ($delta_pct / 100.0), 2);
     }
+
     public function renderMarketLotsHeader(array $lots, array $totals): string
     {
         global $langs;

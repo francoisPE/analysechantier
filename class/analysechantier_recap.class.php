@@ -15,6 +15,7 @@ class AnalyseChantierRecap
         $zero = array_fill_keys($months, 0.0);
         return array(
             'fac_brute'       => $zero,
+            'autre_tiers'     => $zero,
             'cotraitance_fac' => $zero,
             'cotraitance'     => $zero,
             'revision'        => $zero,
@@ -26,7 +27,7 @@ class AnalyseChantierRecap
             'cout_mo'         => $zero,
             'faf_products'    => array(),
             'alerts'          => array(),
-            'frais_generaux' => $zero,
+            'frais_generaux'  => $zero,
         );
     }
 
@@ -87,12 +88,12 @@ class AnalyseChantierRecap
         // 1. Collecte des couples (projet, mois) actifs et alertes orphelines sur la fenêtre glissante
         $sql_fac  = "SELECT projet, projet_ref, projet_titre, mois, is_same_tier, statut_lien FROM ".MAIN_DB_PREFIX."an_cache_facdet_task ";        $sql_fac .= "WHERE mois IN (".$in_months.") AND entity = ".$ent;
         if ($project_id > 0) { $sql_fac .= " AND projet = ".$project_id; }
+        // Étape 1 : retirer "if ($pid > 0 && (int) $obj->is_same_tier !== 1) { continue; }"
         $res_fac = $this->db->query($sql_fac);
         if ($res_fac) {
             while ($obj = $this->db->fetch_object($res_fac)) {
                 $pid = (int) $obj->projet;
-                if ($pid > 0 && (int) $obj->is_same_tier !== 1) { continue; }
-                $ym = (string) $obj->mois;
+                $ym  = (string) $obj->mois;
                 $this->ensureRollingProject($projets, $pid, $obj->projet_ref, $obj->projet_titre, $months);
                 $active_ym[$pid][$ym] = true;
                 if ($obj->statut_lien === 'ORPHELIN') {
@@ -142,16 +143,18 @@ class AnalyseChantierRecap
         foreach ($active_ym as $pid => $ym_list) {
             foreach (array_keys($ym_list) as $ym) {
                 $v_ctf       = $cat->calcCotraitanceFac($pid, $ym)['total'];
-                $v_fac_brute = round($cat->calcDispFac($pid, $ym)['total'] + $cat->calcOrphFac($pid, $ym)['total'] + $v_ctf, 2);
+                $v_autre     = $cat->calcAutreTiers($pid, $ym)['total'];
+                $v_fac_brute = round($cat->calcDispFac($pid, $ym)['total'] + $cat->calcOrphFac($pid, $ym)['total'] + $v_ctf + $v_autre, 2);
                 $v_cot       = $cat->calcCotraitanceFaf($pid, $ym)['total'];
                 $v_rev       = $cat->calcRevision($pid, $ym)['total'];
                 $v_pen       = $cat->calcPenalite($pid, $ym)['total'];
                 $v_cie       = $cat->calcCie($pid, $ym)['total'];
-                $v_fac_nette = $cat->calcTabFac($pid, $ym)['total']; // Inclut FAC brute + cotraitance FAF + révision + pénalité + CIE (client & fourn)
+                $v_fac_nette = round($v_fac_brute + $v_cot + $v_rev + $v_pen + $v_cie, 2);
                 $v_wec       = $cat->calcWecFae($pid, $ym)['total'];
 
                 $synthese['fac_brute'][$ym]       += $v_fac_brute;
                 $synthese['cotraitance_fac'][$ym] += $v_ctf;
+                $synthese['autre_tiers'][$ym]     += $v_autre;
                 $synthese['cotraitance'][$ym]     += $v_cot;
                 $synthese['revision'][$ym]        += $v_rev;
                 $synthese['penalite'][$ym]        += $v_pen;
@@ -161,6 +164,7 @@ class AnalyseChantierRecap
 
                 $projets[$pid]['data']['fac_brute'][$ym]       += $v_fac_brute;
                 $projets[$pid]['data']['cotraitance_fac'][$ym] += $v_ctf;
+                $projets[$pid]['data']['autre_tiers'][$ym]     += $v_autre;
                 $projets[$pid]['data']['cotraitance'][$ym]     += $v_cot;
                 $projets[$pid]['data']['revision'][$ym]        += $v_rev;
                 $projets[$pid]['data']['penalite'][$ym]        += $v_pen;

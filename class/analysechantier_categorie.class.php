@@ -355,7 +355,6 @@ class AnalyseChantierCategorie
     {
         $grouped = array();
         $cached  = $this->getCachedProjectFactures($projet_id);
-        $by_id   = $cached['lines_by_id'];
 
         foreach ($cached['facs'] as $fac) {
             if (dol_print_date($fac->date, '%Y-%m') !== $mois) { continue; }
@@ -364,16 +363,8 @@ class AnalyseChantierCategorie
                 $acc = $this->parent->resolveLineAccountNumber($line, 'sell');
                 if ($this->parent->getFacSpecialType($acc) === 'rg' || !str_starts_with($acc, '7')) { continue; }
 
-                if ((int) $fac->type === Facture::TYPE_SITUATION) {
-                    $cur_pct  = (float) ($line->situation_percent ?? 100.0);
-                    $prev_id  = (int) ($line->fk_prev_id ?? 0);
-                    $prev_pct = ($prev_id > 0 && isset($by_id[$prev_id])) ? (float) ($by_id[$prev_id]->situation_percent ?? 0.0) : 0.0;
-                    $full_ht  = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
-                    $net      = round($full_ht * (($cur_pct - $prev_pct) / 100.0), 2);
-                } else {
-                    $raw = (float) $line->total_ht;
-                    $net = ((int) $fac->type === Facture::TYPE_CREDIT_NOTE && $raw > 0.0) ? -$raw : $raw;
-                }
+                $raw = (float) $line->total_ht;
+                $net = ((int) $fac->type === Facture::TYPE_CREDIT_NOTE && $raw > 0.0) ? -$raw : $raw;
 
                 $key = 'FAC_'.$fac->id;
                 if (!isset($grouped[$key])) {
@@ -471,7 +462,6 @@ class AnalyseChantierCategorie
         }
         $grouped = array();
         $cached  = $this->getCachedProjectFactures($projet_id);
-        $by_id   = $cached['lines_by_id'];
 
         foreach ($cached['other_facs'] as $fac) {
             if (dol_print_date($fac->date, '%Y-%m') !== $mois) { continue; }
@@ -480,16 +470,8 @@ class AnalyseChantierCategorie
                 $acc = $this->parent->resolveLineAccountNumber($line, 'sell');
                 if ($this->parent->getFacSpecialType($acc) === 'rg' || !str_starts_with($acc, '7')) { continue; }
 
-                if ((int) $fac->type === Facture::TYPE_SITUATION) {
-                    $cur_pct  = (float) ($line->situation_percent ?? 100.0);
-                    $prev_id  = (int) ($line->fk_prev_id ?? 0);
-                    $prev_pct = ($prev_id > 0 && isset($by_id[$prev_id])) ? (float) ($by_id[$prev_id]->situation_percent ?? 0.0) : 0.0;
-                    $full_ht  = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
-                    $net      = round($full_ht * (($cur_pct - $prev_pct) / 100.0), 2);
-                } else {
-                    $raw = (float) $line->total_ht;
-                    $net = ((int) $fac->type === Facture::TYPE_CREDIT_NOTE && $raw > 0.0) ? -$raw : $raw;
-                }
+                $raw = (float) $line->total_ht;
+                $net = ((int) $fac->type === Facture::TYPE_CREDIT_NOTE && $raw > 0.0) ? -$raw : $raw;
 
                 $key = 'FAC_'.$fac->id;
                 if (!isset($grouped[$key])) {
@@ -719,7 +701,6 @@ class AnalyseChantierCategorie
     {
         $grouped = array();
         $cached  = $this->getCachedProjectFactures($projet_id);
-        $by_id   = $cached['lines_by_id'];
 
         foreach ($cached['draft_facs'] as $fac) {
             if (dol_print_date($fac->date, '%Y-%m') !== $mois) { continue; }
@@ -728,16 +709,8 @@ class AnalyseChantierCategorie
                 $acc = $this->parent->resolveLineAccountNumber($line, 'sell');
                 if ($this->parent->getFacSpecialType($acc) === 'rg' || !str_starts_with($acc, '7')) { continue; }
 
-                if ((int) $fac->type === Facture::TYPE_SITUATION) {
-                    $cur_pct  = (float) ($line->situation_percent ?? 100.0);
-                    $prev_id  = (int) ($line->fk_prev_id ?? 0);
-                    $prev_pct = ($prev_id > 0 && isset($by_id[$prev_id])) ? (float) ($by_id[$prev_id]->situation_percent ?? 0.0) : 0.0;
-                    $full_ht  = ((float) $line->qty) * ((float) $line->subprice) * (1.0 - (((float) ($line->remise_percent ?? 0.0)) / 100.0));
-                    $net      = round($full_ht * (($cur_pct - $prev_pct) / 100.0), 2);
-                } else {
-                    $raw = (float) $line->total_ht;
-                    $net = ((int) $fac->type === Facture::TYPE_CREDIT_NOTE && $raw > 0.0) ? -$raw : $raw;
-                }
+                $raw = (float) $line->total_ht;
+                $net = $this->parent->getNetLineTotalHT((int) $line->id, (int) $fac->type, (float) $line->total_ht);
 
                 $key = 'FAC_BR_'.$fac->id;
                 if (!isset($grouped[$key])) {
