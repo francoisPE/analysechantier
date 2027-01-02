@@ -232,3 +232,8 @@ NoProductOrServiceFound=Aucun produit ou service trouvé.
 
 ANALYSECHANTIER_COMPTES_INTERIM=Comptes intérimaires
 ANALYSECHANTIER_COMPTES_INTERIMTooltip=Préfixes des comptes comptables d'intérim (ex: 621%). Ces achats sont regroupés sur la ligne Intérimaires et remplacent les heures des intérimaires.
+
+LaborCost=Coût main-d'œuvre
+GrossSiteMargin=Marge brute chantier
+GeneralExpenses=Frais généraux
+NetSiteResult=Résultat net chantier

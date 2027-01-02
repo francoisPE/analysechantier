@@ -247,6 +247,13 @@ class AnalyseChantierControle
             $type === 'cpt_faf'                      => $cat->calcComptaColumn($projet_id, $mois, 'cpt_faf'),
             $type === 'autre_tiers'                  => $cat->calcAutreTiers($projet_id, $mois),
             $type === 'tab_fac_autre_tiers'          => $cat->calcTabFacAutreTiers($projet_id, $mois),
+            $type === 'faf_cat_chantier'             => $cat->calcFafByCategory($projet_id, $mois, 'chantier'),
+            $type === 'faf_cat_stock'                => $cat->calcFafByCategory($projet_id, $mois, 'stock'),
+            $type === 'faf_cat_fg'                   => $cat->calcFafByCategory($projet_id, $mois, 'fg'),
+            $type === 'faf_cat_st'                   => $cat->calcFafByCategory($projet_id, $mois, 'st'),            $type === 'time_internal_chantier'       => $cat->calcTimeSpentDetails($projet_id, $mois, 'internal_chantier'),
+            $type === 'time_internal_fg'             => $cat->calcTimeSpentDetails($projet_id, $mois, 'internal_fg'),
+            $type === 'time_interim_chantier'        => $cat->calcTimeSpentDetails($projet_id, $mois, 'interim_chantier'),
+            $type === 'time_interim_fg'              => $cat->calcTimeSpentDetails($projet_id, $mois, 'interim_fg'),
             default                                  => array('total' => 0.0, 'items' => array()),
             };
         }

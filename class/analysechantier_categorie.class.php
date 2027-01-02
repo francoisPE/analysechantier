@@ -112,14 +112,12 @@ class AnalyseChantierCategorie
         return $res;
     }
 
-    /** Charge la vue an_cache_facdet_task (>0: un projet, 0: global tous projets, -1: sans projet) */
-    /** Charge la vue an_cache_facdet_task (>0: un projet, 0: global tous projets, -1: sans projet) */
     private function getCachedFacViewRows(int $projet_id, string $mois): array
     {
         global $conf;
         if (!isset($this->facViewCache[$projet_id])) {
             $this->facViewCache[$projet_id] = array();
-            $sql  = "SELECT projet, fac, fac_ref, facdet, fac_type, mois, account_number, is_same_tier, statut_lien, task, wec_fae, total_ht ";
+            $sql  = "SELECT projet, projet_ref, fac, fac_ref, facdet, fac_type, mois, account_number, is_same_tier, statut_lien, task, wec_fae, total_ht ";
             $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE entity = ".((int) $conf->entity);
             if ($projet_id > 0) {
                 $sql .= " AND projet = ".$projet_id;
@@ -136,13 +134,12 @@ class AnalyseChantierCategorie
         return $this->facViewCache[$projet_id][$mois] ?? array();
     }
 
-    /** Charge la vue an_cache_fafdet_task (>0: un projet, 0: global tous projets, -1: sans projet) */
     private function getCachedFafViewRows(int $projet_id, string $mois): array
     {
         global $conf;
         if (!isset($this->fafViewCache[$projet_id])) {
             $this->fafViewCache[$projet_id] = array();
-            $sql  = "SELECT faf, faf_ref, fafdet, mois, prod_id, prod_ref, prod_label, account_number, statut_lien, task, total_ht ";
+            $sql  = "SELECT projet, projet_ref, faf, faf_ref, fafdet, mois, prod_id, prod_ref, prod_label, account_number, statut_lien, task, total_ht ";
             $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE entity = ".((int) $conf->entity);
             if ($projet_id > 0) {
                 $sql .= " AND projet = ".$projet_id;
@@ -157,6 +154,12 @@ class AnalyseChantierCategorie
             }
         }
         return $this->fafViewCache[$projet_id][$mois] ?? array();
+    }
+
+    private function formatDocRef(object $obj, string $doc_ref): string
+    {
+        $pref = trim((string) ($obj->projet_ref ?? ''));
+        return ($pref !== '') ? '['.$pref.'] '.$doc_ref : '[SANS-PROJ] '.$doc_ref;
     }
 
     /** @return array{total: float, items: array<int, array{label: string, url: string}>} */
@@ -209,7 +212,7 @@ class AnalyseChantierCategorie
             $net = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
             $fid = (int) $obj->fac;
             if (!isset($grouped_by_task[$tid][$fid])) {
-                $grouped_by_task[$tid][$fid] = array('ref' => (string) $obj->fac_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
+                $grouped_by_task[$tid][$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->fac_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
             }
             $grouped_by_task[$tid][$fid]['amount'] += $net;
         }
@@ -249,7 +252,7 @@ class AnalyseChantierCategorie
             $net = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
             $fid = (int) $obj->fac;
             if (!isset($grouped[$fid])) {
-                $grouped[$fid] = array('ref' => (string) $obj->fac_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
+                $grouped[$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->fac_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
             }
             $grouped[$fid]['amount'] += $net;
         }
@@ -268,7 +271,7 @@ class AnalyseChantierCategorie
             if (!$this->parent->isCotraitanceAccount((string) $obj->account_number)) { continue; }
             $fid = (int) $obj->faf;
             if (!isset($grouped[$fid])) {
-                $grouped[$fid] = array('ref' => (string) $obj->faf_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
+                $grouped[$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->faf_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
             }
             $grouped[$fid]['amount'] += (float) $obj->total_ht;
         }
@@ -286,7 +289,7 @@ class AnalyseChantierCategorie
             if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
             $fid = (int) $obj->fac;
             if (!isset($grouped[$fid])) {
-                $grouped[$fid] = array('ref' => (string) $obj->fac_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
+                $grouped[$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->fac_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
             }
             $grouped[$fid]['amount'] += $wec;
         }
@@ -323,7 +326,7 @@ class AnalyseChantierCategorie
             $tid = (int) $obj->task;
             $fid = (int) $obj->faf;
             if (!isset($grouped_by_task[$tid][$fid])) {
-                $grouped_by_task[$tid][$fid] = array('ref' => (string) $obj->faf_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
+                $grouped_by_task[$tid][$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->faf_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
             }
             $grouped_by_task[$tid][$fid]['amount'] += (float) $obj->total_ht;
         }
@@ -357,7 +360,7 @@ class AnalyseChantierCategorie
             if ($this->parent->isCotraitanceAccount($acc) || $this->parent->getFacSpecialType($acc) === 'cie' || !str_starts_with($acc, '6')) { continue; }
             $fid = (int) $obj->faf;
             if (!isset($grouped[$fid])) {
-                $grouped[$fid] = array('ref' => (string) $obj->faf_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
+                $grouped[$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->faf_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
             }
             $grouped[$fid]['amount'] += (float) $obj->total_ht;
         }
@@ -460,7 +463,7 @@ class AnalyseChantierCategorie
             $net = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
             $fid = (int) $obj->fac;
             if (!isset($grouped[$fid])) {
-                $grouped[$fid] = array('ref' => (string) $obj->fac_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
+                $grouped[$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->fac_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.$fid);
             }
             $grouped[$fid]['amount'] += $net;
         }
@@ -753,7 +756,7 @@ class AnalyseChantierCategorie
             if ($this->parent->getFacSpecialType((string) $obj->account_number) !== 'cie') { continue; }
             $fid = (int) $obj->faf;
             if (!isset($grouped[$fid])) {
-                $grouped[$fid] = array('ref' => (string) $obj->faf_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
+                $grouped[$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->faf_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
             }
             $grouped[$fid]['amount'] += (float) $obj->total_ht;
         }
@@ -778,11 +781,110 @@ class AnalyseChantierCategorie
             if (!$this->parent->isInterimAccount($acc)) { continue; }
             $fid = (int) $obj->faf;
             if (!isset($grouped[$fid])) {
-                $grouped[$fid] = array('ref' => (string) $obj->faf_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
+                $grouped[$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->faf_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
             }
             $grouped[$fid]['amount'] += (float) $obj->total_ht;
         }
         return $this->finalizeGrouped($grouped, false);
+    }
+    /** Colonne détail : Achats fournisseurs par catégorie ('chantier' | 'stock' | 'fg') */
+    /** Colonne détail : Achats fournisseurs par catégorie ('chantier' | 'st' | 'stock' | 'fg') */
+    public function calcFafByCategory(int $projet_id, string $mois, string $cat): array
+    {
+        $grouped  = array();
+        $fg_prods = array();
+        $st_prods = array();
+        $res_pe   = $this->db->query("SELECT fk_object, COALESCE(fraisgeneraux, 0) AS is_fg, COALESCE(soustraitance, 0) AS is_st FROM ".MAIN_DB_PREFIX."product_extrafields", 1);
+        if ($res_pe) {
+            while ($ope = $this->db->fetch_object($res_pe)) {
+                if ((int) $ope->is_fg === 1) { $fg_prods[(int) $ope->fk_object] = true; }
+                if ((int) $ope->is_st === 1) { $st_prods[(int) $ope->fk_object] = true; }
+            }
+        }
+
+        foreach ($this->getCachedFafViewRows($projet_id, $mois) as $obj) {
+            $acc = (string) $obj->account_number;
+            if ($this->parent->isCotraitanceAccount($acc) || $this->parent->getFacSpecialType($acc) === 'cie' || !str_starts_with($acc, '6')) { continue; }
+            if ($this->parent->isInterimAccount($acc)) { continue; }
+
+            $pid_prod = (int) ($obj->prod_id ?? 0);
+            $is_stock = $this->parent->isStockFgProjectRef((string) ($obj->projet_ref ?? ''));
+            $row_cat  = $is_stock ? 'stock' : (isset($fg_prods[$pid_prod]) ? 'fg' : (isset($st_prods[$pid_prod]) ? 'st' : 'chantier'));
+            if ($row_cat !== $cat) { continue; }
+
+            $fid = (int) $obj->faf;
+            if (!isset($grouped[$fid])) {
+                $grouped[$fid] = array('ref' => $this->formatDocRef($obj, (string) $obj->faf_ref), 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
+            }
+            $grouped[$fid]['amount'] += (float) $obj->total_ht;
+        }
+        return $this->finalizeGrouped($grouped, false);
+    }
+
+    /**
+     * Détail des temps passés par salarié (avec références chantiers) pour les infobulles de index.php
+     * @param string $bucket 'internal_chantier' | 'internal_fg' | 'interim_chantier' | 'interim_fg'
+     */
+    public function calcTimeSpentDetails(int $projet_id, string $mois, string $bucket): array
+    {
+        global $conf;
+        if (!preg_match('/^\d{4}-\d{2}$/', $mois) || $projet_id < 0) {
+            return array('total' => 0.0, 'items' => array());
+        }
+
+        $ent      = (int) $conf->entity;
+        $hj       = $this->parent->getHeuresParJour();
+        $want_int = str_starts_with($bucket, 'interim_');
+        $want_fg  = str_ends_with($bucket, '_fg');
+
+        $sql  = "SELECT u.rowid AS uid, u.firstname, u.lastname, p.ref AS pref, SUM(et.element_duration) AS total_sec ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."element_time et ";
+        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."projet_task t ON t.rowid = et.fk_element ";
+        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."projet p ON p.rowid = t.fk_projet ";
+        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."user u ON u.rowid = et.fk_user ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields ue ON ue.fk_object = u.rowid ";
+        $sql .= "WHERE et.elementtype = 'task' AND p.entity = ".$ent." ";
+        $sql .= "AND DATE_FORMAT(et.element_date, '%Y-%m') = '".$this->db->escape($mois)."' ";
+        if ($projet_id > 0) {
+            $sql .= "AND p.rowid = ".$projet_id." ";
+        }
+        $cond_int = "(UPPER(TRIM(COALESCE(u.job, ''))) = 'INTERIMAIRE' OR COALESCE(ue.interimaire, 0) = 1)";
+        $sql .= $want_int ? ("AND ".$cond_int." ") : ("AND NOT ".$cond_int." ");
+        $sql .= "GROUP BY u.rowid, u.firstname, u.lastname, p.ref";
+
+        $by_user = array();
+        $tot_h   = 0.0;
+        $res     = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                if ($this->parent->isStockFgProjectRef((string) $obj->pref) !== $want_fg) { continue; }
+                $uid  = (int) $obj->uid;
+                $h    = ((float) $obj->total_sec) / 3600.0;
+                $pref = trim((string) ($obj->pref ?? '')) ?: 'SANS-PROJ';
+                if (!isset($by_user[$uid])) {
+                    $by_user[$uid] = array(
+                        'name'  => dolGetFirstLastname($obj->firstname, $obj->lastname) ?: 'Utilisateur #'.$uid,
+                        'hours' => 0.0,
+                        'refs'  => array(),
+                    );
+                }
+                $by_user[$uid]['hours']       += $h;
+                $by_user[$uid]['refs'][$pref]  = $pref;
+                $tot_h                        += $h;
+            }
+        }
+
+        uasort($by_user, static fn(array $a, array $b): int => $b['hours'] <=> $a['hours']);
+        $items = array();
+        foreach ($by_user as $uid => $u) {
+            if ($u['hours'] < 0.01) { continue; }
+            $refs_str = !empty($u['refs']) ? ' ['.implode(', ', $u['refs']).']' : '';
+            $items[]  = array(
+                'label' => $u['name'].$refs_str.' : '.round($u['hours']).' h ('.price($u['hours'] / $hj, 0, '', 1, 2, 2).' j)',
+                'url'   => DOL_URL_ROOT.'/user/card.php?id='.$uid,
+            );
+        }
+        return array('total' => round($tot_h, 2), 'items' => $items);
     }
 
 }

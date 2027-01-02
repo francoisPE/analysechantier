@@ -14,25 +14,28 @@ class AnalyseChantierRecap
     {
         $zero = array_fill_keys($months, 0.0);
         return array(
-            'fac_brute'       => $zero,
-            'autre_tiers'     => $zero,
-            'cotraitance_fac' => $zero,
-            'cotraitance'     => $zero,
-            'revision'        => $zero,
-            'penalite'        => $zero,
-            'cie'             => $zero,
-            'fac'             => $zero,
-            'wec_fae'         => $zero,
-            'heures'          => $zero,
-            'cout_mo'         => $zero,
-            'heures_interim'  => $zero,
-            'faf_products'    => array(),
-            'alerts'          => array(),
-            'frais_generaux'  => $zero,
-            'heures_fg'       => $zero,
-            'cout_mo_fg'      => $zero,
+            'fac_brute'         => $zero,
+            'autre_tiers'       => $zero,
+            'cotraitance_fac'   => $zero,
+            'cotraitance'       => $zero,
+            'revision'          => $zero,
+            'penalite'          => $zero,
+            'cie'               => $zero,
+            'fac'               => $zero,
+            'wec_fae'           => $zero,
+            'heures'            => $zero,
+            'cout_mo'           => $zero,
+            'heures_interim'    => $zero,
+            'heures_fg'         => $zero,
+            'cout_mo_fg'        => $zero,
             'heures_interim_fg' => $zero,
-            'stock' => $zero
+            'achats_chantier'   => $zero,
+            'achats_st'         => $zero,
+            'achats_stock'      => $zero,
+            'achats_fg'         => $zero,
+            'faf_products'      => array(),
+            'alerts'            => array(),
+            'frais_generaux'    => $zero,
         );
     }
 
@@ -133,10 +136,13 @@ class AnalyseChantierRecap
             }
         }
 
-        // 2. Achats FAF par produit + détection des mois actifs achats
-        $sql_faf  = "SELECT projet, projet_ref, projet_titre, mois, prod_id, prod_ref, prod_label, account_number, statut_lien, total_ht ";
-        $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE mois IN (".$in_months.") AND entity = ".$ent;
-        if ($project_id > 0) { $sql_faf .= " AND projet = ".$project_id; }
+        // 2. Achats FAF classés (Stock / Sous-traitance / Achats Chantier / Frais généraux) + Intérimaires
+        $sql_faf  = "SELECT c.projet, c.projet_ref, c.projet_titre, c.mois, c.prod_id, c.account_number, c.statut_lien, c.total_ht, ";
+        $sql_faf .= "COALESCE(pe.fraisgeneraux, 0) AS is_fg, COALESCE(pe.soustraitance, 0) AS is_st ";
+        $sql_faf .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task c ";
+        $sql_faf .= "LEFT JOIN ".MAIN_DB_PREFIX."product_extrafields pe ON pe.fk_object = c.prod_id ";
+        $sql_faf .= "WHERE c.mois IN (".$in_months.") AND c.entity = ".$ent;
+        if ($project_id > 0) { $sql_faf .= " AND c.projet = ".$project_id; }
         $res_faf = $this->db->query($sql_faf);
         if ($res_faf) {
             while ($obj = $this->db->fetch_object($res_faf)) {
@@ -156,26 +162,29 @@ class AnalyseChantierRecap
                     if ($this->parent->isInterimAccount($acc)) {
                         $pkey   = 'Z_INTERIM';
                         $plabel = 'Intérimaires';
+                        $faf_products[$pkey] = $plabel;
+                        if (!isset($synthese['faf_products'][$pkey])) {
+                            $synthese['faf_products'][$pkey] = array('label' => $plabel, 'months' => array_fill_keys($months, 0.0));
+                        }
+                        if (!isset($projets[$pid]['data']['faf_products'][$pkey])) {
+                            $projets[$pid]['data']['faf_products'][$pkey] = array('label' => $plabel, 'months' => array_fill_keys($months, 0.0));
+                        }
+                        $synthese['faf_products'][$pkey]['months'][$ym]              += $net;
+                        $projets[$pid]['data']['faf_products'][$pkey]['months'][$ym] += $net;
                     } elseif ($this->parent->isStockFgProjectRef((string) $obj->projet_ref)) {
-                        $projets[$pid]['is_stock_fg']       = true;
-                        $synthese['stock'][$ym]             += $net;
-                        $projets[$pid]['data']['stock'][$ym] += $net;
-                        continue;
+                        $projets[$pid]['is_stock_fg']               = true;
+                        $synthese['achats_stock'][$ym]             += $net;
+                        $projets[$pid]['data']['achats_stock'][$ym] += $net;
+                    } elseif ((int) $obj->is_fg === 1) {
+                        $synthese['achats_fg'][$ym]                += $net;
+                        $projets[$pid]['data']['achats_fg'][$ym]    += $net;
+                    } elseif ((int) $obj->is_st === 1) {
+                        $synthese['achats_st'][$ym]                += $net;
+                        $projets[$pid]['data']['achats_st'][$ym]    += $net;
                     } else {
-                        $fk_prod = (int) ($obj->prod_id ?? 0);
-                        $pkey    = ($fk_prod > 0) ? 'P_'.$fk_prod : 'P_LIBRE';
-                        $plabel  = ($fk_prod > 0) ? (trim(($obj->prod_ref ?? '').' - '.($obj->prod_label ?? ''), ' -') ?: 'Produit #'.$fk_prod) : $langs->trans('PurchasesWithoutProduct');
+                        $synthese['achats_chantier'][$ym]          += $net;
+                        $projets[$pid]['data']['achats_chantier'][$ym] += $net;
                     }
-
-                    $faf_products[$pkey] = $plabel;
-                    if (!isset($synthese['faf_products'][$pkey])) {
-                        $synthese['faf_products'][$pkey] = array('label' => $plabel, 'months' => array_fill_keys($months, 0.0));
-                    }
-                    if (!isset($projets[$pid]['data']['faf_products'][$pkey])) {
-                        $projets[$pid]['data']['faf_products'][$pkey] = array('label' => $plabel, 'months' => array_fill_keys($months, 0.0));
-                    }
-                    $synthese['faf_products'][$pkey]['months'][$ym]              += $net;
-                    $projets[$pid]['data']['faf_products'][$pkey]['months'][$ym] += $net;
                 }
             }
         }
