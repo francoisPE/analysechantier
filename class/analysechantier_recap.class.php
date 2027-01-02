@@ -15,11 +15,11 @@ class AnalyseChantierRecap
         $zero = array_fill_keys($months, 0.0);
         return array(
             'fac'             => $zero,
+            'cotraitance'     => $zero, // <-- Ajouté
             'cotraitance_fac' => $zero,
             'penalite'        => $zero,
-            'revision'        => $zero,
-            'rg'              => $zero,
             'cie'             => $zero,
+            'revision'        => $zero,
             'wec_fae'         => $zero,
             'heures'          => $zero,
             'cout_mo'         => $zero,
@@ -139,28 +139,33 @@ class AnalyseChantierRecap
         $cat = $this->parent->categorie;
         foreach ($active_ym as $pid => $ym_list) {
             foreach (array_keys($ym_list) as $ym) {
-                $v_fac = round($cat->calcDispFac($pid, $ym)['total'] + $cat->calcOrphFac($pid, $ym)['total'] + $cat->calcCotraitanceFaf($pid, $ym)['total'], 2);
-                $v_ctf = $cat->calcCotraitanceFac($pid, $ym)['total'];
-                $v_pen = $cat->calcPenalite($pid, $ym)['total'];
-                $v_rev = $cat->calcRevision($pid, $ym)['total'];
-                $v_rg  = $cat->calcRg($pid, $ym)['total'];
-                $v_cie = $cat->calcCie($pid, $ym)['total'];
-                $v_wec = $cat->calcWecFae($pid, $ym)['total'];
+                $v_ctf       = $cat->calcCotraitanceFac($pid, $ym)['total'];
+                $v_fac_nette = round($cat->calcDispFac($pid, $ym)['total'] + $cat->calcOrphFac($pid, $ym)['total'] + $v_ctf, 2);
+                $v_cot       = $cat->calcCotraitanceFaf($pid, $ym)['total'];
+                $v_rev       = $cat->calcRevision($pid, $ym)['total'];
+                $v_pen       = $cat->calcPenalite($pid, $ym)['total'];
+                $v_cie       = $cat->calcCie($pid, $ym)['total'];
+                $v_wec       = $cat->calcWecFae($pid, $ym)['total'];
 
-                $synthese['fac'][$ym]             += $v_fac;
+                // Formule exacte : FAC vente brute = FAC vente nette + cie + penalite + revision + cotraitance faf
+                $v_fac_brute = round($v_fac_nette + $v_cie + $v_pen + $v_rev + $v_cot, 2);
+
+                $synthese['fac_brute'][$ym]       += $v_fac_brute;
                 $synthese['cotraitance_fac'][$ym] += $v_ctf;
-                $synthese['penalite'][$ym]        += $v_pen;
+                $synthese['cotraitance'][$ym]     += $v_cot;
                 $synthese['revision'][$ym]        += $v_rev;
-                $synthese['rg'][$ym]              += $v_rg;
+                $synthese['penalite'][$ym]        += $v_pen;
                 $synthese['cie'][$ym]             += $v_cie;
+                $synthese['fac'][$ym]             += $v_fac_nette;
                 $synthese['wec_fae'][$ym]         += $v_wec;
 
-                $projets[$pid]['data']['fac'][$ym]             += $v_fac;
+                $projets[$pid]['data']['fac_brute'][$ym]       += $v_fac_brute;
                 $projets[$pid]['data']['cotraitance_fac'][$ym] += $v_ctf;
-                $projets[$pid]['data']['penalite'][$ym]        += $v_pen;
+                $projets[$pid]['data']['cotraitance'][$ym]     += $v_cot;
                 $projets[$pid]['data']['revision'][$ym]        += $v_rev;
-                $projets[$pid]['data']['rg'][$ym]              += $v_rg;
+                $projets[$pid]['data']['penalite'][$ym]        += $v_pen;
                 $projets[$pid]['data']['cie'][$ym]             += $v_cie;
+                $projets[$pid]['data']['fac'][$ym]             += $v_fac_nette;
                 $projets[$pid]['data']['wec_fae'][$ym]         += $v_wec;
             }
         }

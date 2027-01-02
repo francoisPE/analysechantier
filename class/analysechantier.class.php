@@ -125,22 +125,6 @@ class AnalyseChantier
         return $this->matchAccountPattern($account_number, getDolGlobalString('ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF'));
     }
 
-    public function getFacSpecialType(string $account_number): ?string
-    {
-        $map = array(
-            'cotraitance_fac' => 'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC',
-            'penalite'        => 'ANALYSECHANTIER_COMPTES_PENALITE',
-            'cie'             => 'ANALYSECHANTIER_COMPTES_CIE',
-            'revision'        => 'ANALYSECHANTIER_COMPTES_REVISION',
-            'rg'              => 'ANALYSECHANTIER_COMPTES_RG',
-        );
-        foreach ($map as $type => $const_name) {
-            if ($this->matchAccountPattern($account_number, getDolGlobalString($const_name))) {
-                return $type;
-            }
-        }
-        return null;
-    }
     /** @return array<int, Project> */
     public function getEntityProjects(int $project_id = 0): array
     {
@@ -422,6 +406,59 @@ class AnalyseChantier
             }
         }
         return $by_task;
+    }
+    /**
+     * Retourne la configuration ordonnée des comptes spéciaux
+     * @return array<string, array{const: string, default: string, label_key: string}>
+     */
+    public function getSpecialAccountsConfig(): array
+    {
+        return array(
+            'cotraitance_faf' => array('const' => 'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF', 'default' => '704002%', 'label_key' => 'CotraitanceFaf'),
+            'cotraitance_fac' => array('const' => 'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC', 'default' => '704001%', 'label_key' => 'CotraitanceFac'),
+            'penalite'        => array('const' => 'ANALYSECHANTIER_COMPTES_PENALITE',        'default' => '70473%',  'label_key' => 'PenaltiesFac'),
+            'cie'             => array('const' => 'ANALYSECHANTIER_COMPTES_CIE',             'default' => '70471%',  'label_key' => 'CieFacFaf'),
+            'revision'        => array('const' => 'ANALYSECHANTIER_COMPTES_REVISION',        'default' => '70472%',  'label_key' => 'PriceRevision'),
+            'rg'              => array('const' => 'ANALYSECHANTIER_COMPTES_RG',              'default' => '4117%',   'label_key' => 'RetentionGuarantee'),
+        );
+    }
+
+    public function getFacSpecialType(string $account_number): ?string
+    {
+        foreach ($this->getSpecialAccountsConfig() as $type => $cfg) {
+            if ($type === 'cotraitance_faf') {
+                continue; // Géré côté achats via isCotraitanceAccount()
+            }
+            if ($this->matchAccountPattern($account_number, getDolGlobalString($cfg['const'], $cfg['default']))) {
+                return $type;
+            }
+        }
+        return null;
+    }
+    /**
+     * Retourne les métadonnées ordonnées d'un compte spécial (clé de tri, libellé, type tooltip)
+     * @return array{key: string, label: string, tt_type: string}|null
+     */
+    public function getSpecialAccountMeta(string $account_number, Translate $langs): ?array
+    {
+        $defs = array(
+            'cotraitance_fac' => array('const' => 'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAC', 'default' => '704001%', 'key' => 'Z_01_COTRAITANCE_FAC', 'label' => 'CotraitanceFac',     'tt' => 'cotraitance_fac'),
+            'cotraitance_faf' => array('const' => 'ANALYSECHANTIER_COMPTES_COTRAITANCE_FAF', 'default' => '704002%', 'key' => 'Z_02_COTRAITANCE_FAF', 'label' => 'CotraitanceFaf',     'tt' => 'cotraitance'),
+            'revision'        => array('const' => 'ANALYSECHANTIER_COMPTES_REVISION',        'default' => '70472%',  'key' => 'Z_03_REVISION',        'label' => 'PriceRevision',      'tt' => 'revision'),
+            'penalite'        => array('const' => 'ANALYSECHANTIER_COMPTES_PENALITE',        'default' => '70473%',  'key' => 'Z_04_PENALITE',        'label' => 'PenaltiesFac',       'tt' => 'penalite'),
+            'cie'             => array('const' => 'ANALYSECHANTIER_COMPTES_CIE',             'default' => '70471%',  'key' => 'Z_05_CIE',             'label' => 'CieFacFaf',          'tt' => 'cie'),
+        );
+
+        foreach ($defs as $cfg) {
+            if ($this->matchAccountPattern($account_number, getDolGlobalString($cfg['const'], $cfg['default']))) {
+                return array(
+                    'key'     => $cfg['key'],
+                    'label'   => $langs->trans($cfg['label']),
+                    'tt_type' => $cfg['tt'],
+                );
+            }
+        }
+        return null;
     }
 
     // Délégations façade vers les sous-classes spécialisées

@@ -81,7 +81,6 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
 
     print '<div class="div-table-responsive">';
     print '<table class="tagtable liste" data-ajax-url="'.$url_ajax.'">';
-
     print '<tr class="liste_titre">';
     print '<th>'.$langs->trans('RubricCol').'</th>';
     foreach ($months as $ym) {
@@ -109,11 +108,13 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     }
     print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_fac).' €</strong></td>';
     print '</tr>';
+
     $specials = array(
-        'penalite' => $langs->trans('PenaltiesFac'),
-        'revision' => $langs->trans('PriceRevision'),
-        'rg'       => $langs->trans('RetentionGuarantee'),
-        'cie'      => $langs->trans('CieFacFaf'),
+        'cotraitance_fac' => $langs->trans('CotraitanceFac'),
+        'cotraitance'     => $langs->trans('CotraitanceFaf'),
+        'revision'        => $langs->trans('PriceRevision'),
+        'penalite'        => $langs->trans('PenaltiesFac'),
+        'cie'             => $langs->trans('CieFacFaf'),
     );
     foreach ($specials as $skey => $slabel) {
         $tot_sp = 0.0;
@@ -165,7 +166,6 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     }
     print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_mo).' €</strong></td>';
     print '</tr>';
-
     $tot_faf_by_month = array_fill_keys($months, 0.0);
     foreach ($faf_products as $pkey => $plabel) {
         if (!isset($block['faf_products'][$pkey])) { continue; }
@@ -200,7 +200,11 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     print '<td><strong>'.$langs->trans('GrossMarginTitle').'</strong></td>';
     $tot_marge = 0.0;
     foreach ($months as $ym) {
-        $m_val = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0)) - $tot_faf_by_month[$ym] - ((float) ($block['cout_mo'][$ym] ?? 0.0));
+        $m_val = ((float) ($block['fac'][$ym] ?? 0.0))
+               + ((float) ($block['cotraitance'][$ym] ?? 0.0))
+               + ((float) ($block['wec_fae'][$ym] ?? 0.0))
+               - $tot_faf_by_month[$ym]
+               - ((float) ($block['cout_mo'][$ym] ?? 0.0));
         $tot_marge += $m_val;
         $color = ($m_val < 0) ? ' style="color:#c00;"' : '';
         print '<td class="right"'.$color.'><strong>'.price($m_val).' €</strong></td>';
@@ -208,6 +212,34 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     $tot_color = ($tot_marge < 0) ? ' style="color:#c00;"' : '';
     print '<td class="right"'.$tot_color.'><strong>'.price($tot_marge).' €</strong></td>';
     print '</tr>';
+
+    $tot_fg_all = 0.0;
+    foreach ($months as $ym) { $tot_fg_all += (float) ($block['frais_generaux'][$ym] ?? 0.0); }
+
+    if (abs($tot_fg_all) >= 0.005) {
+        print '<tr class="oddeven" style="background-color:#f8f6fc;">';
+        print '<td><strong><span class="fas fa-building paddingright opacitymedium"></span>Frais généraux</strong></td>';
+        foreach ($months as $ym) {
+            $fg_val = (float) ($block['frais_generaux'][$ym] ?? 0.0);
+            print '<td class="right"'.$makeTtAttrs($pid, 'frais_generaux', 'Frais généraux', $ym, $fg_val).'>'.price($fg_val).' €</td>';
+        }
+        print '<td class="right" style="background-color:#f3effa;"><strong>'.price($tot_fg_all).' €</strong></td>';
+        print '</tr>';
+
+        print '<tr class="liste_total">';
+        print '<td><strong>Résultat net (après frais généraux)</strong></td>';
+        $tot_net_fg = 0.0;
+        foreach ($months as $ym) {
+            $m_val      = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0)) - $tot_faf_by_month[$ym] - ((float) ($block['cout_mo'][$ym] ?? 0.0));
+            $net_val    = $m_val - ((float) ($block['frais_generaux'][$ym] ?? 0.0));
+            $tot_net_fg += $net_val;
+            $color      = ($net_val < 0) ? ' style="color:#c00;"' : '';
+            print '<td class="right"'.$color.'><strong>'.price($net_val).' €</strong></td>';
+        }
+        $tot_net_color = ($tot_net_fg < 0) ? ' style="color:#c00;"' : '';
+        print '<td class="right"'.$tot_net_color.'><strong>'.price($tot_net_fg).' €</strong></td>';
+        print '</tr>';
+    }
 
     print '</table></div><br>';
 }
