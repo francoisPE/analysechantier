@@ -25,17 +25,41 @@ if ($action === 'save_orphans' && $can_write) {
     if ($user->hasRight('facture', 'creer') && GETPOSTISSET('fac_linktask')) {
         $total_saved += $analyse->saveExtrafieldLinks('facturedet', GETPOST('fac_linktask', 'array'), true);
     }
-    if ($user->hasRight('fournisseur', 'facture', 'creer') && GETPOSTISSET('faf_linktask')) {
-        $total_saved += $analyse->saveExtrafieldLinks('facture_fourn_det', GETPOST('faf_linktask', 'array'), true);
-    }
     if ($total_saved > 0) {
         setEventMessages($total_saved.' '.$langs->trans("RecordModifiedSuccessfully"), null, 'mesgs');
         $analyse->syncDirtyCache();
     }
 }
 
-$orphans  = $analyse->getOrphanLines($project_id);
-$fac_list = $orphans['fac'] ?? array();
+$orphans        = $analyse->getOrphanLines($project_id);
+$fac_list       = $orphans['fac'] ?? array();
+$to_assign_list = $orphans['fac_to_assign'] ?? array();
+
+if (!empty($to_assign_list)) {
+    print '<div class="fichecenter" style="margin-bottom:18px;">';
+    print load_fiche_titre('Devis liés aux factures mais non ventilés sur les tâches ('.count($to_assign_list).' chantier(s))', '', 'propal');
+    print '<div class="div-table-responsive-no-min">';
+    print '<table class="noborder centpercent">';
+    print '<tr class="liste_titre"><th>Chantier / Projet</th><th>Devis concerné(s)</th><th>Liste des tâches du chantier</th><th class="right">Montant FAC en attente</th><th class="center">Action</th></tr>';
+    foreach ($to_assign_list as $ta) {
+        $pid       = (int) $ta['projet_id'];
+        $url_dev   = dol_buildpath('/analysechantier/tabs/devis_tache_st.php', 1).'?id='.$pid;
+        $tasks_str = !empty($ta['tasks'])
+            ? '<ul style="margin:0; padding-left:16px;"><li>'.implode('</li><li>', array_map('dol_escape_htmltag', $ta['tasks'])).'</li></ul>'
+            : '<span class="opacitymedium">Aucune tâche</span>';
+        $devis_str = !empty($ta['devis']) ? implode(', ', array_map('dol_escape_htmltag', $ta['devis'])) : '-';
+
+        print '<tr class="oddeven">';
+        print '<td class="valigntop"><a href="'.$url_dev.'"><strong>'.dol_escape_htmltag($ta['projet_ref']).'</strong></a><br><span class="opacitymedium small">'.dol_escape_htmltag($ta['projet_titre']).'</span></td>';
+        print '<td class="valigntop"><strong>'.$devis_str.'</strong><br><span class="opacitymedium small">'.$ta['nb_lignes'].' ligne(s) de facture</span></td>';
+        print '<td class="valigntop small">'.$tasks_str.'</td>';
+        print '<td class="right valigntop nowraponall"><strong>'.price((float) $ta['total_ht']).' €</strong></td>';
+        print '<td class="center valigntop nowraponall"><a href="'.$url_dev.'" class="badge badge-status1" style="text-decoration:none; padding:5px 10px;"><span class="fas fa-tasks paddingright"></span>À affecter</a></td>';
+        print '</tr>';
+    }
+    print '</table></div></div>';
+}
+
 $faf_list = $orphans['faf'] ?? array();
 
 $tasks_cache = array();
@@ -98,47 +122,12 @@ if (empty($fac_list)) {
 }
 print '</table></div><br>';
 
-// Section 2 : FAF Orphelines
-print '<div class="titre" style="margin-bottom:6px;"><strong>'.$langs->trans("OrphanFafSection").' ('.count($faf_list).')</strong></div>';
-print '<div class="div-table-responsive">';
-print '<table class="tagtable liste">';
-print '<tr class="liste_titre">';
-print '<th>'.$langs->trans("Project").'</th><th>'.$langs->trans("SupplierInvoiceCol").'</th><th>'.$langs->trans("Date").'</th><th>'.$langs->trans("AccountCol").'</th>';
-print '<th>'.$langs->trans("Description").'</th><th class="right">'.$langs->trans("TotalHT").'</th><th>'.$langs->trans("TargetTaskCol").'</th>';
-print '</tr>';
 
-if (empty($faf_list)) {
-    print '<tr class="oddeven"><td colspan="7" class="opacitymedium">'.$langs->trans("NoOrphanFaf").'</td></tr>';
-} else {
-    foreach ($faf_list as $l) {
-        $pid       = (int) $l->projet;
-        $proj_html = ($pid > 0)
-            ? '<a href="'.DOL_URL_ROOT.'/projet/card.php?id='.$pid.'" target="_blank"><strong>'.dol_escape_htmltag($l->projet_ref).'</strong></a>'
-            : '<span class="badge badge-status8">'.$langs->trans("None").'</span>';
-        $faf_url   = DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$l->faf;
-
-        print '<tr class="oddeven">';
-        print '<td>'.$proj_html.'</td>';
-        print '<td><a href="'.$faf_url.'" target="_blank"><strong>'.dol_escape_htmltag($l->faf_ref).'</strong></a></td>';
-        print '<td>'.dol_print_date($db->jdate($l->datef), 'day').'</td>';
-        print '<td><code>'.dol_escape_htmltag($l->account_number).'</code></td>';
-        print '<td>'.dol_htmlentitiesbr(dol_trunc($l->description, 120)).'</td>';
-        print '<td class="right"><strong>'.price($l->total_ht).' €</strong></td>';
-        print '<td>';
-        if ($pid > 0 && $can_edit_faf) {
-            print $form->selectarray('faf_linktask['.$l->fafdet.']', $getTasksForProj($pid), 0, 0, 0, 0, '', 0, 0, 0, '', 'minwidth200 maxwidth350');
-        } else {
-            print '<span class="opacitymedium">-</span>';
-        }
-        print '</td></tr>';
-    }
-}
-print '</table></div>';
-
-if ($can_write && (!empty($fac_list) || !empty($faf_list))) {
-    print '<div class="center"><br><input type="submit" class="button" value="'.dol_escape_htmltag($langs->trans("Save")).'"></div>';
+if ($can_write && !empty($fac_list)) {
+    print '<div class="center tabsAction"><input type="submit" class="button" value="'.$langs->trans("Save").'"></div>';
 }
 
 print '</form>';
+
 llxFooter();
 $db->close();

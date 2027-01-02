@@ -100,9 +100,20 @@ print dol_get_fiche_end();
 $tasks_options     = $analyse->getProjectTasksOptions($object->id, $langs->trans('SelectTaskPlaceholder'));
 $st_options        = $analyse->dispatch->getSoustraitanceProductsOptions($langs->trans('SelectStProductPlaceholder'));
 $propals           = $analyse->getPropalLinesByProject($object->id);
-$orphan_facs       = $analyse->getOrphanLines((int) $object->id)['fac'] ?? array();
+$orphans_proj      = $analyse->getOrphanLines((int) $object->id);
+$orphan_facs       = $orphans_proj['fac'] ?? array();
+$to_assign_proj    = $orphans_proj['fac_to_assign'][0] ?? null;
 $can_edit_fac      = ($can_write && $user->hasRight('facture', 'creer'));
 $has_any_form_data = (!empty($propals) || !empty($orphan_facs));
+
+if (!empty($to_assign_proj)) {
+    $devis_str = !empty($to_assign_proj['devis']) ? implode(', ', array_map('dol_escape_htmltag', $to_assign_proj['devis'])) : '-';
+    print '<div class="fichecenter" style="margin-bottom:14px; padding:10px 12px; background:#f0f6fc; border:1px solid #b6d4fe; border-left:4px solid #0d6efd; border-radius:4px;">';
+    print '<div style="color:#084298; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">';
+    print '<div><span class="fas fa-info-circle paddingright"></span><strong>Devis à affecter aux tâches : '.$devis_str.'</strong> — '.$to_assign_proj['nb_lignes'].' ligne(s) de facture (<strong>'.price((float) $to_assign_proj['total_ht']).' € HT</strong>) sont en attente d\'affectation ci-dessous.</div>';
+    print '<span class="badge badge-status1"><span class="fas fa-tasks paddingright"></span>À affecter</span>';
+    print '</div></div>';
+}
 
 if ($has_any_form_data) {
     print '<form id="ac-save-links-form" method="POST" action="'.$_SERVER['PHP_SELF'].'?id='.$object->id.'" style="padding-bottom:54px;">';
@@ -112,8 +123,8 @@ if ($has_any_form_data) {
 
 if (!empty($orphan_facs)) {
     print '<div class="fichecenter" style="margin-bottom:18px; padding:10px 12px; background:#fff8f6; border:1px solid #e6b0aa; border-left:4px solid #b30000; border-radius:4px;">';
-    print '<div class="titre" style="color:#8f0000; margin-bottom:6px;"><span class="fas fa-exclamation-triangle paddingright"></span><strong>Lignes de factures clients non rattachées à un devis/tâche ('.count($orphan_facs).')</strong></div>';
-    print '<div class="opacitymedium small" style="margin-bottom:8px;">Ces lignes de factures clients du projet n\'ont pas pu être reliées automatiquement à un devis. Affectez-les directement à une tâche (ou <em>Hors tâche</em>) puis cliquez sur Enregistrer.</div>';
+    print '<div class="titre" style="color:#8f0000; margin-bottom:6px;"><span class="fas fa-exclamation-triangle paddingright"></span><strong>Lignes de factures clients orphelines (sans devis correspondant) ('.count($orphan_facs).')</strong></div>';
+    print '<div class="opacitymedium small" style="margin-bottom:8px;">Ces lignes de factures clients du projet ne correspondent à aucune ligne de devis. Affectez-les directement à une tâche (ou <em>Hors tâche</em>) puis cliquez sur Enregistrer.</div>';
     print '<div class="div-table-responsive-no-min">';
     print '<table class="noborder centpercent" style="margin-bottom:0; background:#ffffff;">';
     print '<tr class="liste_titre"><th>'.$langs->trans('Bill').'</th><th>'.$langs->trans('Date').'</th><th>'.$langs->trans('AccountCol').'</th><th>'.$langs->trans('Description').'</th><th class="right">'.$langs->trans('TotalHT').'</th><th>'.$langs->trans('TargetProjectTask').'</th></tr>';

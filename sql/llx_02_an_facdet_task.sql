@@ -14,10 +14,15 @@ lignes_dev AS (
         devdet.rowid AS devdet_id,
         devdet.fk_product AS dev_prod_id,
         devdet.rang AS rang,
+        MIN(devdet.rang) OVER (PARTITION BY dev.rowid) AS min_rang_dev,
         devdet.description,
         devdet.qty,
         devdet.subprice,
         devdet.total_ht,
+        LAG(CONCAT(ROUND(COALESCE(devdet.subprice, 0), 4), '|', TRIM(COALESCE(devdet.description, ''))))
+            OVER (PARTITION BY dev.rowid ORDER BY devdet.rang ASC, devdet.rowid ASC) AS prev_sig,
+        LEAD(CONCAT(ROUND(COALESCE(devdet.subprice, 0), 4), '|', TRIM(COALESCE(devdet.description, ''))))
+            OVER (PARTITION BY dev.rowid ORDER BY devdet.rang ASC, devdet.rowid ASC) AS next_sig,
         CAST(COALESCE(NULLIF(TRIM(CAST(devdet_ext.linktask AS CHAR)), ''), '0') AS SIGNED) AS task_id
     FROM llx_propal dev
     INNER JOIN llx_projet proj_d ON proj_d.rowid = dev.fk_projet
@@ -27,6 +32,12 @@ lignes_dev AS (
       AND COALESCE(proj_d.fk_soc, 0) > 0
       AND dev.fk_soc = proj_d.fk_soc
 ),
+projets_doublons_dev AS (
+    SELECT DISTINCT projet_id
+    FROM lignes_dev
+    GROUP BY projet_id, COALESCE(dev_prod_id, 0), ROUND(COALESCE(subprice, 0), 4), TRIM(COALESCE(description, ''))
+    HAVING COUNT(*) > 1
+),
 stats_taches_projet AS (
     SELECT
         fk_projet AS projet_id,
@@ -35,9 +46,27 @@ stats_taches_projet AS (
     FROM llx_projet_task
     GROUP BY fk_projet
 ),
-ancrage_situations AS (
+fac_lignes_ctx AS (
     SELECT
         facdet.rowid AS facdet_id,
+        facdet.fk_facture,
+        facdet.rang,
+        MIN(facdet.rang) OVER (PARTITION BY facdet.fk_facture) AS min_rang_fac,
+        facdet.qty,
+        facdet.subprice,
+        facdet.description,
+        LAG(CONCAT(ROUND(COALESCE(facdet.subprice, 0), 4), '|', TRIM(COALESCE(facdet.description, ''))))
+            OVER (PARTITION BY facdet.fk_facture ORDER BY facdet.rang ASC, facdet.rowid ASC) AS fac_prev_sig,
+        LEAD(CONCAT(ROUND(COALESCE(facdet.subprice, 0), 4), '|', TRIM(COALESCE(facdet.description, ''))))
+            OVER (PARTITION BY facdet.fk_facture ORDER BY facdet.rang ASC, facdet.rowid ASC) AS fac_next_sig
+    FROM llx_facturedet facdet
+    WHERE facdet.product_type IN (0, 1)
+      AND COALESCE(facdet.fk_prev_id, 0) = 0
+      AND COALESCE(facdet.fk_remise_except, 0) = 0
+),
+ancrage_situations AS (
+    SELECT
+        fctx.facdet_id,
         COALESCE(
             ldf.dev,
             (
@@ -77,13 +106,21 @@ ancrage_situations AS (
                 )
             )
               AND (
-                  (ROUND(ld.qty, 4) = ROUND(facdet.qty, 4) AND ROUND(ld.subprice, 4) = ROUND(facdet.subprice, 4))
-                  OR TRIM(ld.description) = TRIM(facdet.description)
+                  (ROUND(ld.qty, 4) = ROUND(fctx.qty, 4) AND ROUND(ld.subprice, 4) = ROUND(fctx.subprice, 4))
+                  OR TRIM(ld.description) = TRIM(fctx.description)
               )
             ORDER BY
-                (CASE WHEN ROUND(ld.qty, 4) = ROUND(facdet.qty, 4) AND ROUND(ld.subprice, 4) = ROUND(facdet.subprice, 4) THEN 0 ELSE 1 END) ASC,
-                (CASE WHEN TRIM(ld.description) = TRIM(facdet.description) THEN 0 ELSE 1 END) ASC,
-                ABS(COALESCE(ld.rang, 0) - COALESCE(facdet.rang, 0)) ASC,
+                (CASE WHEN ROUND(ld.qty, 4) = ROUND(fctx.qty, 4) AND ROUND(ld.subprice, 4) = ROUND(fctx.subprice, 4) AND TRIM(ld.description) = TRIM(fctx.description) THEN 0
+                      WHEN ROUND(ld.qty, 4) = ROUND(fctx.qty, 4) AND ROUND(ld.subprice, 4) = ROUND(fctx.subprice, 4) THEN 1
+                      WHEN TRIM(ld.description) = TRIM(fctx.description) THEN 2
+                      ELSE 3 END) ASC,
+                (CASE
+                    WHEN pdd.projet_id IS NULL THEN 0
+                    WHEN COALESCE(ld.prev_sig, '') = COALESCE(fctx.fac_prev_sig, '') AND COALESCE(ld.next_sig, '') = COALESCE(fctx.fac_next_sig, '') THEN 0
+                    WHEN COALESCE(ld.prev_sig, '') = COALESCE(fctx.fac_prev_sig, '') OR COALESCE(ld.next_sig, '') = COALESCE(fctx.fac_next_sig, '') THEN 1
+                    ELSE 2
+                END) ASC,
+                ABS(COALESCE(ld.rang, 0) - COALESCE(fctx.rang, 0)) ASC,
                 ld.devdet_id ASC
             LIMIT 1
         ) AS matched_devdet_id,
@@ -92,17 +129,15 @@ ancrage_situations AS (
         stp.nb_tasks,
         stp.unique_task_id
     FROM llx_facture fac
-    INNER JOIN llx_facturedet facdet ON facdet.fk_facture = fac.rowid
+    INNER JOIN fac_lignes_ctx fctx ON fctx.fk_facture = fac.rowid
     LEFT JOIN lien_dev_fac ldf ON ldf.fac = fac.rowid
     LEFT JOIN llx_propal dev_anc ON dev_anc.rowid = ldf.dev
     LEFT JOIN llx_projet proj_anc ON proj_anc.rowid = COALESCE(fac.fk_projet, dev_anc.fk_projet)
-    LEFT JOIN llx_facturedet_extrafields facdet_ext ON facdet_ext.fk_object = facdet.rowid
+    LEFT JOIN projets_doublons_dev pdd ON pdd.projet_id = proj_anc.rowid
+    LEFT JOIN llx_facturedet_extrafields facdet_ext ON facdet_ext.fk_object = fctx.facdet_id
     LEFT JOIN stats_taches_projet stp ON stp.projet_id = proj_anc.rowid
     WHERE fac.fk_statut > 0
       AND fac.type != 3
-      AND facdet.product_type IN (0, 1)
-      AND COALESCE(facdet.fk_prev_id, 0) = 0
-      AND COALESCE(facdet.fk_remise_except, 0) = 0
       AND (COALESCE(proj_anc.fk_soc, 0) = 0 OR fac.fk_soc = proj_anc.fk_soc)
 ),
 chaine_situations AS (
