@@ -27,7 +27,7 @@ if (!$user->hasRight('analysechantier', 'menu', 'read')) {
     exit;
 }
 
-$type      = GETPOST('type', 'aZ09');
+$type      = GETPOST('type', 'alpha');
 $projet_id = GETPOSTINT('projet_id');
 $mois      = GETPOST('mois', 'alpha');
 $task_id   = GETPOSTISSET('task_id') && GETPOST('task_id', 'alpha') !== '' ? GETPOSTINT('task_id') : null;

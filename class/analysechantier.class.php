@@ -138,7 +138,7 @@ class AnalyseChantier
         }
 
         $p_static = new Project($this->db);
-        $allowed  = $p_static->getProjectsAuthorizedForUser($user, 0, 1);
+        $allowed  = $p_static->getProjectsAuthorizedForUser($user, 1, 1);
         if (is_array($allowed)) {
             foreach (array_keys($allowed) as $pid) {
                 $pid = (int) $pid;
@@ -363,7 +363,7 @@ class AnalyseChantier
         return $html;
     }
     /**
-     * Retourne les temps passés (table native element_time) regroupés par tâche pour un projet.
+     * Retourne les temps passés via la méthode native Task::fetchTimeSpentArray() de Dolibarr.
      * @return array<int, array<int, array{date: int, duration: float}>>
      */
     public function getProjectTasksTimeSpent(int $project_id): array
@@ -373,20 +373,24 @@ class AnalyseChantier
             return $by_task;
         }
 
-        $sql  = "SELECT t.rowid AS task_id, et.element_date, et.element_duration ";
-        $sql .= "FROM ".MAIN_DB_PREFIX."element_time et ";
-        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."projet_task t ON t.rowid = et.fk_element ";
-        $sql .= "WHERE et.elementtype = 'task' AND t.fk_projet = ".$project_id." ";
-        $sql .= "ORDER BY et.element_date ASC, et.rowid ASC";
+        $task_static = new Task($this->db);
+        $raw_tasks   = $task_static->getTasksArray(null, null, $project_id);
+        if (!is_array($raw_tasks)) {
+            return $by_task;
+        }
 
-        $res = $this->db->query($sql);
-        if ($res) {
-            while ($obj = $this->db->fetch_object($res)) {
-                $tid = (int) $obj->task_id;
-                $by_task[$tid][] = array(
-                    'date'     => $this->db->jdate($obj->element_date),
-                    'duration' => (float) $obj->element_duration,
-                );
+        foreach ($raw_tasks as $t) {
+            $tid        = (int) $t->id;
+            $task_obj   = new Task($this->db);
+            $task_obj->id = $tid;
+            $times      = $task_obj->fetchTimeSpentArray();
+            if (is_array($times)) {
+                foreach ($times as $ts) {
+                    $by_task[$tid][] = array(
+                        'date'     => (int) ($ts['element_date'] ?? $ts['task_date'] ?? 0),
+                        'duration' => (float) ($ts['element_duration'] ?? $ts['task_duration'] ?? 0.0),
+                    );
+                }
             }
         }
         return $by_task;

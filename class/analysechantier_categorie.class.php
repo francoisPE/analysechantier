@@ -112,14 +112,21 @@ class AnalyseChantierCategorie
         return $res;
     }
 
-    /** Charge la vue an_facdet_task une seule fois par projet et indexe par mois */
+    /** Charge la vue an_cache_facdet_task (>0: un projet, 0: global tous projets, -1: sans projet) */
+    /** Charge la vue an_cache_facdet_task (>0: un projet, 0: global tous projets, -1: sans projet) */
     private function getCachedFacViewRows(int $projet_id, string $mois): array
     {
         global $conf;
         if (!isset($this->facViewCache[$projet_id])) {
             $this->facViewCache[$projet_id] = array();
-            $sql  = "SELECT fac, fac_ref, facdet, fac_type, mois, account_number, is_same_tier, statut_lien, task, wec_fae, total_ht ";
-            $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);            $res  = $this->db->query($sql);
+            $sql  = "SELECT projet, fac, fac_ref, facdet, fac_type, mois, account_number, is_same_tier, statut_lien, task, wec_fae, total_ht ";
+            $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE entity = ".((int) $conf->entity);
+            if ($projet_id > 0) {
+                $sql .= " AND projet = ".$projet_id;
+            } elseif ($projet_id < 0) {
+                $sql .= " AND projet = 0";
+            }
+            $res = $this->db->query($sql);
             if ($res) {
                 while ($obj = $this->db->fetch_object($res)) {
                     $this->facViewCache[$projet_id][(string) $obj->mois][] = $obj;
@@ -129,15 +136,20 @@ class AnalyseChantierCategorie
         return $this->facViewCache[$projet_id][$mois] ?? array();
     }
 
-    /** Charge la vue an_cache_fafdet_task une seule fois par projet et indexe par mois */
+    /** Charge la vue an_cache_fafdet_task (>0: un projet, 0: global tous projets, -1: sans projet) */
     private function getCachedFafViewRows(int $projet_id, string $mois): array
     {
         global $conf;
         if (!isset($this->fafViewCache[$projet_id])) {
             $this->fafViewCache[$projet_id] = array();
             $sql  = "SELECT faf, faf_ref, fafdet, mois, prod_id, prod_ref, prod_label, account_number, statut_lien, task, total_ht ";
-            $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet = ".$projet_id." AND entity = ".((int) $conf->entity);
-            $res  = $this->db->query($sql);
+            $sql .= "FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE entity = ".((int) $conf->entity);
+            if ($projet_id > 0) {
+                $sql .= " AND projet = ".$projet_id;
+            } elseif ($projet_id < 0) {
+                $sql .= " AND projet = 0";
+            }
+            $res = $this->db->query($sql);
             if ($res) {
                 while ($obj = $this->db->fetch_object($res)) {
                     $this->fafViewCache[$projet_id][(string) $obj->mois][] = $obj;
@@ -146,6 +158,7 @@ class AnalyseChantierCategorie
         }
         return $this->fafViewCache[$projet_id][$mois] ?? array();
     }
+
     /** @return array{total: float, items: array<int, array{label: string, url: string}>} */
     private function finalizeGrouped(array $grouped, bool $negate = false): array
     {
@@ -436,12 +449,12 @@ class AnalyseChantierCategorie
     /** Colonne détail : Lignes de factures rattachées au projet provenant d'un autre tiers (is_same_tier = 0) */
     public function calcAutreTiers(int $projet_id, string $mois): array
     {
-        if ($projet_id <= 0) {
+        if ($projet_id < 0) {
             return array('total' => 0.0, 'items' => array());
         }
         $grouped = array();
         foreach ($this->getCachedFacViewRows($projet_id, $mois) as $obj) {
-            if ((int) $obj->is_same_tier !== 0) { continue; }
+            if ((int) $obj->projet <= 0 || (int) $obj->is_same_tier !== 0) { continue; }
             $acc = (string) $obj->account_number;
             if ($this->parent->getFacSpecialType($acc) === 'rg' || !str_starts_with($acc, '7')) { continue; }
             $net = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);

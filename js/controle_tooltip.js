@@ -16,12 +16,16 @@ jQuery(document).ready(function($) {
 
     var cache = {};
     var hideTimer = null;
+    var hoverTimer = null;
     var activeReq = null;
 
     $tooltip.on('mouseenter', function() {
         clearTimeout(hideTimer);
+        clearTimeout(hoverTimer);
     }).on('mouseleave', function() {
-        $tooltip.hide();
+        hideTimer = setTimeout(function() {
+            $tooltip.hide();
+        }, 300);
     });
 
     function parseAmount(txt) {
@@ -88,14 +92,19 @@ jQuery(document).ready(function($) {
         };
     }
 
-    function positionTooltip(pageX, pageY) {
+    function positionTooltip($td, pageX, pageY) {
+        var off     = $td.offset();
+        var leftPos = off ? off.left : (pageX - 10);
+        var topPos  = off ? (off.top + $td.outerHeight() - 1) : (pageY + 4);
+        var maxLeft = $(window).scrollLeft() + $(window).width() - 440;
+
         $tooltip.css({
-            left: Math.min(pageX + 12, $(window).width() - 440) + 'px',
-            top: (pageY + 12) + 'px'
+            left: Math.max(10, Math.min(leftPos, maxLeft)) + 'px',
+            top: topPos + 'px'
         });
     }
 
-    function renderTooltip(meta, items, pageX, pageY) {
+    function renderTooltip($td, meta, items, pageX, pageY) {
         var html = '<div style="font-weight:bold; border-bottom:1px solid #ddd; padding-bottom:4px; margin-bottom:6px;">'
                  + $('<div>').text(meta.title + ' (' + meta.mois + ')').html()
                  + '</div>';
@@ -112,7 +121,7 @@ jQuery(document).ready(function($) {
             html += '</ul>';
         }
 
-        positionTooltip(pageX, pageY);
+        positionTooltip($td, pageX, pageY);
         $tooltip.html(html).show();
     }
 
@@ -124,41 +133,44 @@ jQuery(document).ready(function($) {
         }
 
         clearTimeout(hideTimer);
+        clearTimeout(hoverTimer);
         $td.css('cursor', 'help');
 
         var cacheKey = meta.type + '|' + meta.projetId + '|' + meta.mois + '|' + meta.taskId;
         if (cache[cacheKey]) {
-            renderTooltip(meta, cache[cacheKey], e.pageX, e.pageY);
+            renderTooltip($td, meta, cache[cacheKey], e.pageX, e.pageY);
             return;
         }
 
-        // Affichage immédiat dès 0 ms pendant la requête AJAX
-        positionTooltip(e.pageX, e.pageY);
-        $tooltip.html('<div class="opacitymedium">Chargement...</div>').show();
+        hoverTimer = setTimeout(function() {
+            positionTooltip($td, e.pageX, e.pageY);
+            $tooltip.html('<div class="opacitymedium">Chargement...</div>').show();
 
-        if (activeReq && activeReq.readyState !== 4) {
-            activeReq.abort();
-        }
+            if (activeReq && activeReq.readyState !== 4) {
+                activeReq.abort();
+            }
 
-        var reqData = { type: meta.type, projet_id: meta.projetId, mois: meta.mois };
-        if (meta.taskId !== '') {
-            reqData.task_id = meta.taskId;
-        }
+            var reqData = { type: meta.type, projet_id: meta.projetId, mois: meta.mois };
+            if (meta.taskId !== '') {
+                reqData.task_id = meta.taskId;
+            }
 
-        activeReq = $.ajax({
-            url: meta.ajaxUrl,
-            method: 'GET',
-            dataType: 'json',
-            data: reqData
-        }).done(function(resp) {
-            var items = (resp && resp.items) ? resp.items : [];
-            cache[cacheKey] = items;
-            renderTooltip(meta, items, e.pageX, e.pageY);
-        });
+            activeReq = $.ajax({
+                url: meta.ajaxUrl,
+                method: 'GET',
+                dataType: 'json',
+                data: reqData
+            }).done(function(resp) {
+                var items = (resp && resp.items) ? resp.items : [];
+                cache[cacheKey] = items;
+                renderTooltip($td, meta, items, e.pageX, e.pageY);
+            });
+        }, 120);
     }).on('mouseleave', 'table.liste td', function() {
+        clearTimeout(hoverTimer);
         hideTimer = setTimeout(function() {
             $tooltip.hide();
-        }, 180);
+        }, 350);
     });
 
     // Boutons dépliables de chantier_recap.php

@@ -141,16 +141,17 @@ class AnalyseChantierRecap
         // 3. Alimentation unifiée via AnalyseChantierCategorie ($this->parent->categorie)
         $cat = $this->parent->categorie;
         foreach ($active_ym as $pid => $ym_list) {
+            $query_pid = ($pid === 0) ? -1 : (int) $pid;
             foreach (array_keys($ym_list) as $ym) {
-                $v_ctf       = $cat->calcCotraitanceFac($pid, $ym)['total'];
-                $v_autre     = $cat->calcAutreTiers($pid, $ym)['total'];
-                $v_fac_brute = round($cat->calcDispFac($pid, $ym)['total'] + $cat->calcOrphFac($pid, $ym)['total'] + $v_ctf + $v_autre, 2);
-                $v_cot       = $cat->calcCotraitanceFaf($pid, $ym)['total'];
-                $v_rev       = $cat->calcRevision($pid, $ym)['total'];
-                $v_pen       = $cat->calcPenalite($pid, $ym)['total'];
-                $v_cie       = $cat->calcCie($pid, $ym)['total'];
+                $v_ctf       = $cat->calcCotraitanceFac($query_pid, $ym)['total'];
+                $v_autre     = $cat->calcAutreTiers($query_pid, $ym)['total'];
+                $v_fac_brute = round($cat->calcDispFac($query_pid, $ym)['total'] + $cat->calcOrphFac($query_pid, $ym)['total'] + $v_ctf + $v_autre, 2);
+                $v_cot       = $cat->calcCotraitanceFaf($query_pid, $ym)['total'];
+                $v_rev       = $cat->calcRevision($query_pid, $ym)['total'];
+                $v_pen       = $cat->calcPenalite($query_pid, $ym)['total'];
+                $v_cie       = $cat->calcCie($query_pid, $ym)['total'];
                 $v_fac_nette = round($v_fac_brute + $v_cot + $v_rev + $v_pen + $v_cie, 2);
-                $v_wec       = $cat->calcWecFae($pid, $ym)['total'];
+                $v_wec       = $cat->calcWecFae($query_pid, $ym)['total'];
 
                 $synthese['fac_brute'][$ym]       += $v_fac_brute;
                 $synthese['cotraitance_fac'][$ym] += $v_ctf;

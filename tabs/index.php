@@ -78,7 +78,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
         if (abs($val) < 0.005) {
             return ' class="right"';
         }
-        return ' class="right ac-tt-cell" data-tt-proj="'.$proj_id.'" data-tt-type="'.dol_escape_htmltag($type).'" data-tt-title="'.dol_escape_htmltag($title).'" data-tt-mois="'.dol_escape_htmltag($ym).'"';
+        return ' class="right ac-tt-projet" data-tt-proj="'.$proj_id.'" data-tt-type="'.dol_escape_htmltag($type).'" data-tt-title="'.dol_escape_htmltag($title).'" data-tt-mois="'.dol_escape_htmltag($ym).'"';
     };
 
     $b_thick = '2px solid #2c3e50';
@@ -152,32 +152,43 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
         print '</tr>';
     }
 
-    // 3. FAC vente nette (Haut du Cadre 3 - fond gris plus foncé + gras)
+    // 3. FAC vente nette (Haut du Cadre 3 - fond gris, texte normal)
     $bg_cadre3   = 'background-color:#e4e7ed;';
     $bg_cadre3_t = 'background-color:#d8dce4;';
     print '<tr class="oddeven">';
-    print '<td style="'.$bg_cadre3.' border-top:'.$b_thick.'; border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px;"><strong>'.$langs->trans('FacNetSales').'</strong></td>';
+    print '<td style="'.$bg_cadre3.' border-top:'.$b_thick.'; border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px;">'.$langs->trans('FacNetSales').'</td>';
     $tot_fac = 0.0;
     foreach ($months as $ym) {
         $val = (float) ($block['fac'][$ym] ?? 0.0);
         $tot_fac += $val;
-        print '<td'.$makeTtAttrs($pid, 'tab_fac', $langs->trans('FacNetSales'), $ym, $val).' style="'.$bg_cadre3.' border-top:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px;"><strong>'.price($val).' €</strong></td>';
+        print '<td'.$makeTtAttrs($pid, 'tab_fac', $langs->trans('FacNetSales'), $ym, $val).' style="'.$bg_cadre3.' border-top:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px;">'.price($val).' €</td>';
     }
-    print '<td class="right" style="'.$bg_cadre3_t.' border-top:'.$b_thick.'; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px;"><strong>'.price($tot_fac).' €</strong></td>';
+    print '<td class="right" style="'.$bg_cadre3_t.' border-top:'.$b_thick.'; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px;">'.price($tot_fac).' €</td>';
     print '</tr>';
 
-    // 4. Wec/FAE (Bas du Cadre 3 - même fond gris plus foncé + bordure épaisse en bas)
+    // 4. Wec/FAE (Milieu du Cadre 3 - même fond gris, texte normal)
     print '<tr class="oddeven">';
-    print '<td style="'.$bg_cadre3.' border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_thick.'; padding-top:6px; padding-bottom:7px;"><strong>'.$langs->trans('WecFaeTitle').'</strong> <span class="opacitymedium small">'.$langs->trans('WecFaeSub').'</span></td>';
+    print '<td style="'.$bg_cadre3.' border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:6px; padding-bottom:6px;">'.$langs->trans('WecFaeTitle').' <span class="opacitymedium small">'.$langs->trans('WecFaeSub').'</span></td>';
     $tot_wec = 0.0;
     foreach ($months as $ym) {
         $val = (float) ($block['wec_fae'][$ym] ?? 0.0);
         $tot_wec += $val;
-        print '<td'.$makeTtAttrs($pid, 'wec_fae', $langs->trans('WecFaeTitle').' '.$langs->trans('WecFaeSub'), $ym, $val).' style="'.$bg_cadre3.' border-right:'.$b_light.'; border-bottom:'.$b_thick.'; padding-top:6px; padding-bottom:7px;">'.price($val).' €</td>';
+        print '<td'.$makeTtAttrs($pid, 'wec_fae', $langs->trans('WecFaeTitle').' '.$langs->trans('WecFaeSub'), $ym, $val).' style="'.$bg_cadre3.' border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:6px; padding-bottom:6px;">'.price($val).' €</td>';
     }
-    print '<td class="right" style="'.$bg_cadre3_t.' border-right:'.$b_thick.'; border-bottom:'.$b_thick.'; padding-top:6px; padding-bottom:7px;"><strong>'.price($tot_wec).' €</strong></td>';
+    print '<td class="right" style="'.$bg_cadre3_t.' border-right:'.$b_thick.'; border-bottom:'.$b_light.'; padding-top:6px; padding-bottom:6px;">'.price($tot_wec).' €</td>';
     print '</tr>';
 
+    // 5. FAC vente nette + Wec/FAE (Bas du Cadre 3 - EN GRAS + bordure épaisse en bas)
+    print '<tr class="oddeven">';
+    print '<td style="'.$bg_cadre3_t.' border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_thick.'; padding-top:7px; padding-bottom:7px;"><strong>'.$langs->trans('FacNetSales').' + '.$langs->trans('WecFaeTitle').'</strong></td>';
+    $tot_ca_prod = 0.0;
+    foreach ($months as $ym) {
+        $val = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0));
+        $tot_ca_prod += $val;
+        print '<td class="right" style="'.$bg_cadre3_t.' border-right:'.$b_light.'; border-bottom:'.$b_thick.'; padding-top:7px; padding-bottom:7px;"><strong>'.price($val).' €</strong></td>';
+    }
+    print '<td class="right" style="background-color:#cdd3de; border-right:'.$b_thick.'; border-bottom:'.$b_thick.'; padding-top:7px; padding-bottom:7px;"><strong>'.price($tot_ca_prod).' €</strong></td>';
+    print '</tr>';
     // Temps passé (Heures / Jours)
     print '<tr class="oddeven">';
     print '<td><strong>'.$langs->trans('RowHoursAndDays').'</strong></td>';

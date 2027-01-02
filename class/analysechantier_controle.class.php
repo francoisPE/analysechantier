@@ -215,7 +215,18 @@ class AnalyseChantierControle
             $type === 'cie'                          => $cat->calcCie($projet_id, $mois),
             $type === 'revision'                     => $cat->calcRevision($projet_id, $mois),
             $type === 'orph_fac'                     => $cat->calcOrphFac($projet_id, $mois),
-            $type === 'tab_fac'                      => array('total' => 0.0, 'items' => array_merge($cat->calcTabFac($projet_id, $mois)['items'], $cat->calcTabFacBrouillon($projet_id, $mois)['items'])),
+            $type === 'tab_fac'                      => ($projet_id > 0)
+                ? array('total' => 0.0, 'items' => array_merge($cat->calcTabFac($projet_id, $mois)['items'], $cat->calcTabFacBrouillon($projet_id, $mois)['items']))
+                : array('total' => 0.0, 'items' => array_merge(
+                    $cat->calcDispFac(0, $mois)['items'],
+                    $cat->calcOrphFac(0, $mois)['items'],
+                    $cat->calcCotraitanceFac(0, $mois)['items'],
+                    $cat->calcAutreTiers(0, $mois)['items'],
+                    $cat->calcCotraitanceFaf(0, $mois)['items'],
+                    $cat->calcRevision(0, $mois)['items'],
+                    $cat->calcPenalite(0, $mois)['items'],
+                    $cat->calcCie(0, $mois)['items']
+                )),
             $type === 'tab_fac_brouillon'            => $cat->calcTabFacBrouillon($projet_id, $mois),
             $type === 'cpt_fac'                      => $cat->calcComptaColumn($projet_id, $mois, 'cpt_fac'),
             $type === 'wec_fae'                      => $cat->calcWecFae($projet_id, $mois),
