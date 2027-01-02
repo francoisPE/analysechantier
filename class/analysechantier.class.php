@@ -62,23 +62,22 @@ class AnalyseChantier
         }
 
         try {
-            $res = $this->db->query("SELECT projet_id FROM ".MAIN_DB_PREFIX."an_cache_dirty", 1);
+            $res = $this->db->query("SELECT DISTINCT projet_id FROM ".MAIN_DB_PREFIX."an_cache_dirty", 1);
             if ($res && $this->db->num_rows($res) > 0) {
                 $dirty_ids = array();
                 while ($obj = $this->db->fetch_object($res)) {
                     $dirty_ids[] = (int) $obj->projet_id;
                 }
 
-                foreach ($dirty_ids as $pid) {
-                    $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_dirty WHERE projet_id = ".$pid, 1);
+                $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_dirty", 1);
 
+                foreach ($dirty_ids as $pid) {
                     $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE projet IN (".$pid.", 0)", 1);
                     $this->db->query("INSERT INTO ".MAIN_DB_PREFIX."an_cache_facdet_task SELECT * FROM ".MAIN_DB_PREFIX."an_facdet_task WHERE projet IN (".$pid.", 0)", 1);
 
                     $this->db->query("DELETE FROM ".MAIN_DB_PREFIX."an_cache_fafdet_task WHERE projet IN (".$pid.", 0)", 1);
                     $this->db->query("INSERT INTO ".MAIN_DB_PREFIX."an_cache_fafdet_task SELECT * FROM ".MAIN_DB_PREFIX."an_fafdet_task WHERE projet IN (".$pid.", 0)", 1);
                 }
-
             }
         } finally {
             $this->db->query("SELECT RELEASE_LOCK('an_sync_dirty_cache')", 1);

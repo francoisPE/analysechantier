@@ -74,9 +74,11 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     $heure_jour   = $analyse->getHeuresParJour();
     $cout_horaire = $analyse->getCoutHoraireMoyen();
 
-    $makeTtAttrs = static function (int $pid, string $type, string $title, string $ym, float $val): string {
-        if ($pid <= 0 || abs($val) < 0.005) { return ''; }
-        return ' style="cursor:help;" data-tt-type="'.dol_escape_htmltag($type).'" data-tt-title="'.dol_escape_htmltag($title).'" data-tt-projet="'.$pid.'" data-tt-mois="'.dol_escape_htmltag($ym).'"';
+    $makeTtAttrs = static function (int $proj_id, string $type, string $title, string $ym, float $val): string {
+        if (abs($val) < 0.005) {
+            return ' class="right"';
+        }
+        return ' class="right ac-tt-cell" data-tt-proj="'.$proj_id.'" data-tt-type="'.dol_escape_htmltag($type).'" data-tt-title="'.dol_escape_htmltag($title).'" data-tt-ym="'.dol_escape_htmltag($ym).'"';
     };
 
     print '<div class="div-table-responsive">';
@@ -127,7 +129,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
         print '<td style="padding-left:15px;" class="opacitymedium">'.dol_escape_htmltag($slabel).'</td>';
         foreach ($months as $ym) {
             $val = (float) ($block[$skey][$ym] ?? 0.0);
-            print '<td class="right"'.$makeTtAttrs($pid, $skey, $slabel, $ym, $val).'>'.price($val).' €</td>';
+            print '<td'.$makeTtAttrs($pid, $skey, $slabel, $ym, $val).'>'.price($val).' €</td>';
         }
         print '<td class="right" style="background-color:#f9f9f9;">'.price($tot_sp).' €</td>';
         print '</tr>';
@@ -140,7 +142,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     foreach ($months as $ym) {
         $val = (float) ($block['fac'][$ym] ?? 0.0);
         $tot_fac += $val;
-        print '<td class="right"'.$makeTtAttrs($pid, 'tab_fac', $langs->trans('FacNetSales'), $ym, $val).'>'.price($val).' €</td>';
+        print '<td'.$makeTtAttrs($pid, 'tab_fac', $langs->trans('FacNetSales'), $ym, $val).'>'.price($val).' €</td>';
     }
     print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_fac).' €</strong></td>';
     print '</tr>';
@@ -152,7 +154,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     foreach ($months as $ym) {
         $val = (float) ($block['wec_fae'][$ym] ?? 0.0);
         $tot_wec += $val;
-        print '<td class="right"'.$makeTtAttrs($pid, 'wec_fae', $langs->trans('WecFaeTitle').' '.$langs->trans('WecFaeSub'), $ym, $val).'>'.price($val).' €</td>';
+        print '<td'.$makeTtAttrs($pid, 'wec_fae', $langs->trans('WecFaeTitle').' '.$langs->trans('WecFaeSub'), $ym, $val).'>'.price($val).' €</td>';
     }
     print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_wec).' €</strong></td>';
     print '</tr>';
@@ -194,7 +196,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
             $val = (float) ($prow['months'][$ym] ?? 0.0);
             $tot_p += $val;
             $tot_faf_by_month[$ym] += $val;
-            print '<td class="right"'.$makeTtAttrs($pid, $tt_type, 'FAF : '.$plabel, $ym, $val).'>'.price($val).' €</td>';
+            print '<td '.$makeTtAttrs($pid, $tt_type, 'FAF : '.$plabel, $ym, $val).'>'.price($val).' €</td>';
         }
         print '<td class="right" style="background-color:#f9f9f9;">'.price($tot_p).' €</td>';
         print '</tr>';
@@ -206,7 +208,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     foreach ($months as $ym) {
         $val = $tot_faf_by_month[$ym];
         $tot_faf_all += $val;
-        print '<td class="right"'.$makeTtAttrs($pid, 'disp_faf', $langs->trans('TotalFafPurchases'), $ym, $val).'><strong>'.price($val).' €</strong></td>';
+        print '<td '.$makeTtAttrs($pid, 'disp_faf', $langs->trans('TotalFafPurchases'), $ym, $val).'><strong>'.price($val).' €</strong></td>';
     }
     print '<td class="right" style="background-color:#eef4fa;"><strong>'.price($tot_faf_all).' €</strong></td>';
     print '</tr>';
@@ -237,7 +239,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
         print '<td><strong><span class="fas fa-building paddingright opacitymedium"></span>Frais généraux</strong></td>';
         foreach ($months as $ym) {
             $fg_val = (float) ($block['frais_generaux'][$ym] ?? 0.0);
-            print '<td class="right"'.$makeTtAttrs($pid, 'frais_generaux', 'Frais généraux', $ym, $fg_val).'>'.price($fg_val).' €</td>';
+            print '<td '.$makeTtAttrs($pid, 'frais_generaux', 'Frais généraux', $ym, $fg_val).'>'.price($fg_val).' €</td>';
         }
         print '<td class="right" style="background-color:#f3effa;"><strong>'.price($tot_fg_all).' €</strong></td>';
         print '</tr>';
