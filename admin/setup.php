@@ -163,7 +163,7 @@ if ($res_d && ($od = $db->fetch_object($res_d))) {
     $dirty_last = !empty($od->last_upd) ? dol_print_date($db->jdate($od->last_upd), 'dayhour') : 'Aucun déclenchement enregistré';
 }
 
-$expected_triggers = 25;
+$expected_triggers = 27;
 $badge_trg = ($nb_triggers >= $expected_triggers)
     ? '<span class="badge badge-status4">'.$nb_triggers.' / '.$expected_triggers.' actifs</span>'
     : '<span class="badge badge-status8">'.$nb_triggers.' / '.$expected_triggers.' (Incomplet)</span>';

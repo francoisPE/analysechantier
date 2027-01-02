@@ -237,13 +237,15 @@ class AnalyseChantierDispatch
         $sql  = "SELECT DISTINCT f.rowid AS faf_id, f.ref AS faf_ref, f.ref_supplier AS faf_ref_supplier, f.datef, f.fk_statut, ";
         $sql .= "s.nom AS soc_name, fd.rowid AS fafdet_id, fd.description, fd.qty, fd.pu_ht AS subprice, fd.total_ht, ";
         $sql .= "fd.fk_product, fd.fk_code_ventilation, fd.product_type, fd.fk_remise_except, ";
-        $sql .= "pr.ref AS prod_ref, COALESCE(fde.linktask, 0) AS raw_linktask ";
+        $sql .= "pr.ref AS prod_ref, pr.label AS prod_label, COALESCE(pe.fraisgeneraux, 0) AS is_frais_generaux, ";
+        $sql .= "COALESCE(fde.linktask, 0) AS raw_linktask ";
         $sql .= "FROM ".MAIN_DB_PREFIX."facture_fourn f ";
         $sql .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn_det fd ON fd.fk_facture_fourn = f.rowid ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."an_cdefaf cf ON cf.faf = f.rowid ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."commande_fournisseur cde ON cde.rowid = cf.cde ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."societe s ON s.rowid = f.fk_soc ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product pr ON pr.rowid = fd.fk_product ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."product_extrafields pe ON pe.fk_object = fd.fk_product ";
         $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."facture_fourn_det_extrafields fde ON fde.fk_object = fd.rowid ";
         $sql .= "WHERE COALESCE(f.fk_projet, cde.fk_projet, 0) = ".$project_id." AND f.entity = ".$ent." AND f.type != 3 ";
         $sql .= "ORDER BY f.datef DESC, f.ref DESC, fd.rang ASC, fd.rowid ASC";

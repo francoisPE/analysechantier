@@ -253,7 +253,7 @@ if (empty($invoices)) {
             print '<td class="right nowraponall"><strong>'.price($l->total_ht).' €</strong></td>';
             print '<td>';
             if ($can_write) {
-                print $form->selectarray('linktask['.$lid.']', $tasks_options, $cur_tid, 0, 0, 0, '', 0, 0, 0, '', 'flat widthcentpercentminusx ac-line-task-select');
+                print $form->selectarray('linktask['.$lid.']', $line_opts, $cur_tid, 0, 0, 0, 'data-is-fg="'.($is_fg ? '1' : '0').'"', 0, 0, 0, '', 'flat widthcentpercentminusx ac-line-task-select');
             } else {
                 print dol_escape_htmltag($tasks_options[$cur_tid] ?? '-');
             }

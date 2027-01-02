@@ -62,14 +62,19 @@ jQuery(document).ready(function($) {
     document.addEventListener('scroll', syncStickyFafHeaders, true);
     syncStickyFafHeaders();
 
-    // 4. Affectation en masse sur toute une facture fournisseur
+    // 4. Affectation en masse sur toute une facture fournisseur (hors lignes Frais généraux)
     $(document).on('change', 'select.ac-bulk-faf-select', function() {
         var val = $(this).val();
         if (!val || val === '0') {
             return;
         }
         var fid = $(this).attr('data-faf-id');
-        $('.ac-faf-table[data-faf-id="' + fid + '"] select.ac-line-task-select').val(val).trigger('change');
+        $('.ac-faf-table[data-faf-id="' + fid + '"] select.ac-line-task-select').each(function() {
+            if ($(this).attr('data-is-fg') === '1') {
+                return;
+            }
+            $(this).val(val).trigger('change');
+        });
     });
 
     // 5. Ouverture / fermeture du tiroir flottant de création rapide de tâche

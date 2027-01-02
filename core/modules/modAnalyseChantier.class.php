@@ -454,6 +454,9 @@ class modAnalyseChantier extends DolibarrModules
                 ."IF OLD.sourcetype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT COALESCE(fk_projet, 0) FROM ".$p."facture_fourn WHERE rowid = OLD.fk_source; END IF; "
                 ."IF OLD.targettype = 'invoice_supplier' THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT fk_projet FROM ".$p."facture_fourn WHERE rowid = OLD.fk_target AND COALESCE(fk_projet, 0) > 0; END IF; "
                 ."END",
+            // Extrafields produits (Frais généraux)
+            'trg_an_prod_ext_ai' => "CREATE TRIGGER trg_an_prod_ext_ai AFTER INSERT ON ".$p."product_extrafields FOR EACH ROW BEGIN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT DISTINCT projet FROM ".$p."an_cache_fafdet_task WHERE prod_id = NEW.fk_object; END",
+            'trg_an_prod_ext_au' => "CREATE TRIGGER trg_an_prod_ext_au AFTER UPDATE ON ".$p."product_extrafields FOR EACH ROW BEGIN IF COALESCE(OLD.fraisgeneraux, 0) <> COALESCE(NEW.fraisgeneraux, 0) THEN INSERT IGNORE INTO ".$dirty." (projet_id) SELECT DISTINCT projet FROM ".$p."an_cache_fafdet_task WHERE prod_id = NEW.fk_object; END IF; END",
         );
 
         foreach ($triggers as $trg_name => $sql_trg) {
@@ -479,6 +482,7 @@ class modAnalyseChantier extends DolibarrModules
             'trg_an_propdet_ext_ai', 'trg_an_propdet_ext_au', 'trg_an_propdet_ext_ad',
             'trg_an_task_ai', 'trg_an_task_ad',
             'trg_an_el_ai', 'trg_an_el_ad',
+            'trg_an_prod_ext_ai', 'trg_an_prod_ext_au',
         );
         foreach ($names as $trg_name) {
             $this->db->query("DROP TRIGGER IF EXISTS ".$trg_name, 1);
