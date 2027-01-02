@@ -142,10 +142,9 @@ $suppliers_options = array(0 => $langs->trans('AllSuppliers')) + $suppliers_opti
 if ($socid_filter > 0) {
     $invoices = array_filter($invoices, static fn(array $inv): bool => ((int) $inv['soc_id']) === $socid_filter);
 }
-
 if ($only_unassigned > 0) {
     foreach ($invoices as $fid => &$inv) {
-        $inv['lines'] = array_values(array_filter($inv['lines'], static fn(object $l): bool => ((int) $l->raw_linktask) <= 0));
+        $inv['lines'] = array_values(array_filter($inv['lines'], static fn(object $l): bool => ((int) $l->raw_linktask) <= 0 && ((int) ($l->is_frais_generaux ?? 0)) !== 1));
     }
     unset($inv);
     $invoices = array_filter($invoices, static fn(array $inv): bool => !empty($inv['lines']));
@@ -239,15 +238,21 @@ if (empty($invoices)) {
         foreach ($inv['lines'] as $l) {
             $lid     = (int) $l->fafdet_id;
             $cur_tid = (int) $l->raw_linktask;
+            $is_fg   = ((int) ($l->is_frais_generaux ?? 0) === 1);
 
             $desc_html  = !empty($l->description) ? dol_htmlentitiesbr($l->description) : dol_escape_htmltag((string) ($l->prod_label ?? ''));
             $label_line = '<div><strong>'.$desc_html.'</strong></div>';
-            if (!empty($l->prod_ref) || !empty($l->prod_label)) {
+            if (!empty($l->prod_ref) || !empty($l->prod_label) || $is_fg) {
                 $prod_info   = trim(dol_escape_htmltag((string) ($l->prod_ref ?? '')).' - '.dol_escape_htmltag((string) ($l->prod_label ?? '')), ' -');
-                $label_line .= '<div class="small opacitymedium" style="margin-top:2px;">'.$prod_info.'</div>';
+                $fg_badge    = $is_fg ? '<span class="badge badge-status5 marginrightonly" title="Produit/service classé en Frais généraux"><span class="fas fa-building paddingright"></span>Frais généraux</span>' : '';
+                $label_line .= '<div class="small opacitymedium" style="margin-top:2px;">'.$fg_badge.$prod_info.'</div>';
             }
 
-            print '<tr class="oddeven">';
+            $line_opts = $is_fg
+                ? (array(0 => '— Frais généraux (hors tâche) —') + array_slice($tasks_options, 1, null, true))
+                : $tasks_options;
+
+            print '<tr class="oddeven"'.($is_fg ? ' style="background-color:#f8f6fc;"' : '').'>';
             print '<td class="nowraponall"><code>'.dol_escape_htmltag((string) $l->account_number).'</code></td>';
             print '<td style="white-space:normal; word-break:break-word;">'.$label_line.'</td>';
             print '<td class="right nowraponall"><strong>'.price($l->total_ht).' €</strong></td>';
@@ -255,7 +260,7 @@ if (empty($invoices)) {
             if ($can_write) {
                 print $form->selectarray('linktask['.$lid.']', $line_opts, $cur_tid, 0, 0, 0, 'data-is-fg="'.($is_fg ? '1' : '0').'"', 0, 0, 0, '', 'flat widthcentpercentminusx ac-line-task-select');
             } else {
-                print dol_escape_htmltag($tasks_options[$cur_tid] ?? '-');
+                print dol_escape_htmltag($line_opts[$cur_tid] ?? '-');
             }
             print '</td>';
             print '</tr>';
