@@ -480,6 +480,25 @@ class AnalyseChantier
         }
         return null;
     }
+    /** Vérifie si un projet est un projet Stock / Frais généraux d'après sa référence (supporte le joker %, défaut : "0 %") */
+    public function isStockFgProjectRef(?string $project_ref): bool
+    {
+        $patterns = trim(getDolGlobalString('ANALYSECHANTIER_REF_STOCK_FG', '0 %'));
+        $ref      = trim((string) $project_ref);
+        if ($patterns === '' || $ref === '') {
+            return false;
+        }
+        foreach (explode(',', $patterns) as $raw_pat) {
+            $pat = trim($raw_pat);
+            if ($pat === '') { continue; }
+            $regex = '/^'.str_replace('%', '.*', preg_quote($pat, '/')).'$/i';
+            if (preg_match($regex, $ref)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 
     // Délégations façade vers les sous-classes spécialisées
     public function getControleDetails(string $type, int $projet_id, string $mois, ?int $task_id = null): array { return $this->controle->getControleDetails($type, $projet_id, $mois, $task_id); }

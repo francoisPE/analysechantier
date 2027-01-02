@@ -29,6 +29,10 @@ class AnalyseChantierRecap
             'faf_products'    => array(),
             'alerts'          => array(),
             'frais_generaux'  => $zero,
+            'heures_fg'       => $zero,
+            'cout_mo_fg'      => $zero,
+            'heures_interim_fg' => $zero,
+            'stock' => $zero
         );
     }
 
@@ -38,6 +42,7 @@ class AnalyseChantierRecap
         $cout_horaire = $this->parent->getCoutHoraireMoyen();
 
         foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
+            $is_fg = $this->parent->isStockFgProjectRef($proj->ref);
             $split = $this->parent->getProjectTasksTimeSpentSplit((int) $pid);
 
             foreach ($split['internal'] as $times) {
@@ -48,10 +53,18 @@ class AnalyseChantierRecap
                     $cost = $h * $cout_horaire;
 
                     $this->ensureRollingProject($projets, (int) $pid, $proj->ref, $proj->title, $months);
-                    $synthese['heures'][$ym_t]               += $h;
-                    $synthese['cout_mo'][$ym_t]              += $cost;
-                    $projets[$pid]['data']['heures'][$ym_t]  += $h;
-                    $projets[$pid]['data']['cout_mo'][$ym_t] += $cost;
+                    $projets[$pid]['is_stock_fg'] = $is_fg;
+                    if ($is_fg) {
+                        $synthese['heures_fg'][$ym_t]               += $h;
+                        $synthese['cout_mo_fg'][$ym_t]              += $cost;
+                        $projets[$pid]['data']['heures_fg'][$ym_t]  += $h;
+                        $projets[$pid]['data']['cout_mo_fg'][$ym_t] += $cost;
+                    } else {
+                        $synthese['heures'][$ym_t]               += $h;
+                        $synthese['cout_mo'][$ym_t]              += $cost;
+                        $projets[$pid]['data']['heures'][$ym_t]  += $h;
+                        $projets[$pid]['data']['cout_mo'][$ym_t] += $cost;
+                    }
                 }
             }
 
@@ -62,8 +75,14 @@ class AnalyseChantierRecap
                     $h = ((float) $ts['duration']) / 3600.0;
 
                     $this->ensureRollingProject($projets, (int) $pid, $proj->ref, $proj->title, $months);
-                    $synthese['heures_interim'][$ym_t]               += $h;
-                    $projets[$pid]['data']['heures_interim'][$ym_t]  += $h;
+                    $projets[$pid]['is_stock_fg'] = $is_fg;
+                    if ($is_fg) {
+                        $synthese['heures_interim_fg'][$ym_t]               += $h;
+                        $projets[$pid]['data']['heures_interim_fg'][$ym_t]  += $h;
+                    } else {
+                        $synthese['heures_interim'][$ym_t]               += $h;
+                        $projets[$pid]['data']['heures_interim'][$ym_t]  += $h;
+                    }
                 }
             }
         }
@@ -137,6 +156,11 @@ class AnalyseChantierRecap
                     if ($this->parent->isInterimAccount($acc)) {
                         $pkey   = 'Z_INTERIM';
                         $plabel = 'Intérimaires';
+                    } elseif ($this->parent->isStockFgProjectRef((string) $obj->projet_ref)) {
+                        $projets[$pid]['is_stock_fg']       = true;
+                        $synthese['stock'][$ym]             += $net;
+                        $projets[$pid]['data']['stock'][$ym] += $net;
+                        continue;
                     } else {
                         $fk_prod = (int) ($obj->prod_id ?? 0);
                         $pkey    = ($fk_prod > 0) ? 'P_'.$fk_prod : 'P_LIBRE';

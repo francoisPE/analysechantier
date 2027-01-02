@@ -98,27 +98,48 @@ print '<input type="hidden" name="source_user_id" id="ac-merge-src" value="0">';
 print '<input type="hidden" name="target_user_id" id="ac-merge-tgt" value="0">';
 print '</form>';
 
-// Tableau 2 : Contrôle global mensuel (Heures intérimaires pointées vs Factures Intérim 621%)
+// Tableau 2 : Contrôle global mensuel
 $hj = $report['heures_jour'];
-print '<div class="titre" style="margin-bottom:6px;"><strong>2. Contrôle global mensuel : Heures intérimaires pointées vs Factures '.$report['account_pat'].' (hors chantier inclus)</strong></div>';
+print '<div class="titre" style="margin-bottom:6px;"><strong>2. Contrôle global mensuel : Heures intérimaires pointées vs Factures '.$report['account_pat'].'</strong></div>';
 print '<div class="div-table-responsive" style="margin-bottom:18px;"><table class="tagtable liste"><tr class="liste_titre">';
 print '<th>Rubrique</th>';
 foreach ($months as $ym) { print '<th class="right">'.dol_escape_htmltag($ym).'</th>'; }
 print '<th class="right" style="background-color:#eef4fa;">Total Période</th></tr>';
 
-print '<tr class="oddeven"><td><strong>Temps intérimaires pointés (chantiers)</strong></td>';
+// Ligne 1a : Temps intérimaires Chantiers
+print '<tr class="oddeven"><td>Temps intérimaires pointés — <strong>Chantiers</strong></td>';
+$tot_ghc = array_sum($report['global_hours_chantier']);
+foreach ($months as $ym) {
+    $h = $report['global_hours_chantier'][$ym];
+    print '<td class="right nowraponall">'.($h > 0 ? round((float) $h).' h <span class="opacitymedium small">('.price($h / $hj, 0, '', 1, 2, 2).' j)</span>' : '-').'</td>';
+}
+print '<td class="right nowraponall" style="background-color:#f9f9f9;">'.round((float) $tot_ghc).' h <span class="opacitymedium small">('.price($tot_ghc / $hj, 0, '', 1, 2, 2).' j)</span></td></tr>';
+
+// Ligne 1b : Temps intérimaires Stock / Frais généraux
+print '<tr class="oddeven"><td>Temps intérimaires pointés — <strong>Dépôt</strong></td>';
+$tot_ghfg = array_sum($report['global_hours_fg']);
+foreach ($months as $ym) {
+    $h = $report['global_hours_fg'][$ym];
+    print '<td class="right nowraponall">'.($h > 0 ? round((float) $h).' h <span class="opacitymedium small">('.price($h / $hj, 0, '', 1, 2, 2).' j)</span>' : '-').'</td>';
+}
+print '<td class="right nowraponall" style="background-color:#f9f9f9;">'.round((float) $tot_ghfg).' h <span class="opacitymedium small">('.price($tot_ghfg / $hj, 0, '', 1, 2, 2).' j)</span></td></tr>';
+
+// Ligne 1c : Total Temps intérimaires
+print '<tr class="oddeven" style="background-color:#f4f6f9;"><td><strong>Total Temps intérimaires pointés</strong></td>';
 $tot_gh = array_sum($report['global_hours']);
 foreach ($months as $ym) {
     $h = $report['global_hours'][$ym];
     print '<td class="right nowraponall">'.($h > 0 ? '<strong>'.round((float) $h).' h</strong> <span class="opacitymedium small">('.price($h / $hj, 0, '', 1, 2, 2).' j)</span>' : '-').'</td>';
 }
-print '<td class="right nowraponall" style="background-color:#f9f9f9;"><strong>'.round((float) $tot_gh).' h</strong> <span class="opacitymedium small">('.price($tot_gh / $hj, 0, '', 1, 2, 2).' j)</span></td></tr>';
+print '<td class="right nowraponall" style="background-color:#eef4fa;"><strong>'.round((float) $tot_gh).' h</strong> <span class="opacitymedium small">('.price($tot_gh / $hj, 0, '', 1, 2, 2).' j)</span></td></tr>';
 
+// Ligne 2 : Valorisation théorique
 print '<tr class="oddeven"><td class="opacitymedium">Valorisation théorique ('.$report['cout_horaire'].' €/h)</td>';
 $tot_gv = array_sum($report['global_hours_valor']);
 foreach ($months as $ym) { print '<td class="right nowraponall opacitymedium">'.($report['global_hours_valor'][$ym] > 0 ? price($report['global_hours_valor'][$ym]).' €' : '-').'</td>'; }
 print '<td class="right nowraponall opacitymedium" style="background-color:#f9f9f9;">'.price($tot_gv).' €</td></tr>';
 
+// Ligne 3 : Factures Intérimaires (621%)
 print '<tr class="oddeven"><td><strong>Achats Intérimaires ('.$report['account_pat'].')</strong></td>';
 $tot_gf = array_sum($report['global_faf_ht']);
 foreach ($months as $ym) {
@@ -132,6 +153,7 @@ foreach ($months as $ym) {
 }
 print '<td class="right nowraponall" style="background-color:#eef4fa;"><strong>'.price($tot_gf).' €</strong></td></tr>';
 
+// Ligne 4 : Coût horaire réel constaté
 print '<tr class="liste_total"><td><strong>Coût horaire réel intérim (Factures / Heures)</strong></td>';
 foreach ($months as $ym) {
     $h = $report['global_hours'][$ym]; $f = $report['global_faf_ht'][$ym];
@@ -140,15 +162,16 @@ foreach ($months as $ym) {
 print '<td class="right nowraponall">'.($tot_gh > 0.01 ? '<strong>'.price($tot_gf / $tot_gh, 0, '', 1, 2, 2).' €/h</strong>' : '-').'</td></tr>';
 print '</table></div>';
 
-// Tableau 3 : Ventilation des heures intérimaires par chantier
-print '<div class="titre" style="margin-bottom:6px;"><strong>3. Ventilation des heures intérimaires pointées par chantier</strong></div>';
-print '<div class="div-table-responsive"><table class="tagtable liste"><tr class="liste_titre"><th>Chantier</th>';
+// Tableau 3 : Ventilation des heures intérimaires par projet (avec badge Stock / Frais généraux)
+print '<div class="titre" style="margin-bottom:6px;"><strong>3. Ventilation des heures intérimaires pointées par chantier / Stock-FG</strong></div>';
+print '<div class="div-table-responsive"><table class="tagtable liste"><tr class="liste_titre"><th>Projet</th><th>Type</th>';
 foreach ($months as $ym) { print '<th class="right">'.dol_escape_htmltag($ym).'</th>'; }
 print '<th class="right" style="background-color:#eef4fa;">Total Période</th></tr>';
 foreach ($by_project as $p) {
-    $th = array_sum($p['hours']);
-    $plbl = ($p['id'] > 0) ? '<a href="'.dol_buildpath('/analysechantier/tabs/chantier_recap.php', 1).'?id='.$p['id'].'"><strong>'.dol_escape_htmltag($p['ref'].' - '.$p['titre']).'</strong></a>' : '<strong>'.dol_escape_htmltag($p['ref'].' - '.$p['titre']).'</strong>';
-    print '<tr class="oddeven"><td>'.$plbl.'</td>';
+    $th    = array_sum($p['hours']);
+    $plbl  = ($p['id'] > 0) ? '<a href="'.dol_buildpath('/analysechantier/tabs/chantier_recap.php', 1).'?id='.$p['id'].'"><strong>'.dol_escape_htmltag($p['ref'].' - '.$p['titre']).'</strong></a>' : '<strong>'.dol_escape_htmltag($p['ref'].' - '.$p['titre']).'</strong>';
+    $tbadg = !empty($p['is_stock_fg']) ? '<span class="badge badge-status1">Stock / Frais généraux</span>' : '<span class="badge badge-status4">Chantier</span>';
+    print '<tr class="oddeven"><td>'.$plbl.'</td><td>'.$tbadg.'</td>';
     foreach ($months as $ym) { print '<td class="right nowraponall">'.($p['hours'][$ym] > 0 ? round((float) $p['hours'][$ym]).' h' : '-').'</td>'; }
     print '<td class="right nowraponall" style="background-color:#eef4fa;"><strong>'.round((float) $th).' h</strong> <span class="opacitymedium small">('.price($th / $hj, 0, '', 1, 2, 2).' j)</span></td></tr>';
 }

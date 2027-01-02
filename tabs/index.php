@@ -206,7 +206,23 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
         print '</tr>';
     }
 
-    // 6. Cadre 4 : Temps passé + Coût main-d'œuvre + Temps intérimaires + FAF Intérimaires
+    // 5bis. Achats Stock (projets Stock / Frais généraux ex: 0 %)
+    $stock_m   = $block['stock'] ?? array();
+    $tot_stock = 0.0;
+    foreach ($months as $ym) { $tot_stock += (float) ($stock_m[$ym] ?? 0.0); }
+    if (abs($tot_stock) >= 0.005) {
+        print '<tr class="oddeven">';
+        print '<td style="padding-left:15px;"><strong>Achats Stock</strong></td>';
+        foreach ($months as $ym) {
+            $val = (float) ($stock_m[$ym] ?? 0.0);
+            $tot_faf_by_month[$ym] += $val;
+            print '<td'.$makeTtAttrs($pid, 'faf_stock', 'Achats Stock', $ym, $val).' style="white-space:nowrap;">'.price($val).' €</td>';
+        }
+        print '<td class="right" style="background-color:#f9f9f9; white-space:nowrap;"><strong>'.price($tot_stock).' €</strong></td>';
+        print '</tr>';
+    }
+
+    // 6. Cadre 4 : Temps passé + Coût main-d'œuvre + Temps intérimaires + FAF Intérimaires (+ Heures FG si présentes)
     $hj        = $analyse->getHeuresParJour();
     $interim_m = $block['faf_products']['Z_INTERIM']['months'] ?? array();
     foreach ($months as $ym) {
@@ -214,14 +230,14 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     }
 
     print '<tr class="oddeven">';
-    print '<td style="border-top:'.$b_thick.'; border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Temps passé (Salariés internes)</td>';
+    print '<td style="border-top:'.$b_thick.'; border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Temps passé (Chantiers)</td>';
     $tot_h = 0.0;
     foreach ($months as $ym) {
         $h = (float) ($block['heures'][$ym] ?? 0.0);
         $tot_h += $h;
-        print '<td class="right" style="border-top:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($h).' h <span class="opacitymedium small">('.price($h / $hj).' j)</span></td>';
+        print '<td class="right" style="border-top:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.round($h).' h <span class="opacitymedium small">('.price($h / $hj, 0, '', 1, 2, 2).' j)</span></td>';
     }
-    print '<td class="right" style="background-color:#f9f9f9; border-top:'.$b_thick.'; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($tot_h).' h <span class="opacitymedium small">('.price($tot_h / $hj).' j)</span></td>';
+    print '<td class="right" style="background-color:#f9f9f9; border-top:'.$b_thick.'; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.round($tot_h).' h <span class="opacitymedium small">('.price($tot_h / $hj, 0, '', 1, 2, 2).' j)</span></td>';
     print '</tr>';
 
     print '<tr class="oddeven">';
@@ -235,16 +251,51 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($tot_mo).' €</td>';
     print '</tr>';
 
+    // Lignes Heures Frais généraux (projets 0 %) si présentes
+    $tot_hfg  = array_sum($block['heures_fg'] ?? array());
+    $tot_mofg = array_sum($block['cout_mo_fg'] ?? array());
+    if (abs($tot_hfg) >= 0.01) {
+        print '<tr class="oddeven">';
+        print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Temps Frais généraux</td>';
+        foreach ($months as $ym) {
+            $h = (float) ($block['heures_fg'][$ym] ?? 0.0);
+            print '<td class="right" style="border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.round($h).' h <span class="opacitymedium small">('.price($h / $hj, 0, '', 1, 2, 2).' j)</span></td>';
+        }
+        print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.round($tot_hfg).' h <span class="opacitymedium small">('.price($tot_hfg / $hj, 0, '', 1, 2, 2).' j)</span></td>';
+        print '</tr>';
+
+        print '<tr class="oddeven">';
+        print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Coût MO Frais généraux</td>';
+        foreach ($months as $ym) {
+            $c = (float) ($block['cout_mo_fg'][$ym] ?? 0.0);
+            print '<td class="right" style="border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($c).' €</td>';
+        }
+        print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($tot_mofg).' €</td>';
+        print '</tr>';
+    }
+
     print '<tr class="oddeven">';
-    print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Temps intérimaires</td>';
+    print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Temps intérimaires (Chantiers)</td>';
     $tot_hi = 0.0;
     foreach ($months as $ym) {
         $hi = (float) ($block['heures_interim'][$ym] ?? 0.0);
         $tot_hi += $hi;
-        print '<td class="right" style="border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($hi).' h <span class="opacitymedium small">('.price($hi / $hj).' j)</span></td>';
+        print '<td class="right" style="border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.round($hi).' h <span class="opacitymedium small">('.price($hi / $hj, 0, '', 1, 2, 2).' j)</span></td>';
     }
-    print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($tot_hi).' h <span class="opacitymedium small">('.price($tot_hi / $hj).' j)</span></td>';
+    print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.round($tot_hi).' h <span class="opacitymedium small">('.price($tot_hi / $hj, 0, '', 1, 2, 2).' j)</span></td>';
     print '</tr>';
+
+    $tot_hifg = array_sum($block['heures_interim_fg'] ?? array());
+    if (abs($tot_hifg) >= 0.01) {
+        print '<tr class="oddeven">';
+        print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Temps intérimaires (Dépôt)</td>';
+        foreach ($months as $ym) {
+            $h = (float) ($block['heures_interim_fg'][$ym] ?? 0.0);
+            print '<td class="right" style="border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.round($h).' h <span class="opacitymedium small">('.price($h / $hj, 0, '', 1, 2, 2).' j)</span></td>';
+        }
+        print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.round($tot_hifg).' h <span class="opacitymedium small">('.price($tot_hifg / $hj, 0, '', 1, 2, 2).' j)</span></td>';
+        print '</tr>';
+    }
 
     print '<tr class="oddeven">';
     print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_thick.';"><strong>FAF Intérimaires</strong></td>';
@@ -274,7 +325,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     print '<td>'.$langs->trans('GeneralExpenses').'</td>';
     $tot_fg = 0.0;
     foreach ($months as $ym) {
-        $fg = (float) ($block['frais_generaux'][$ym] ?? 0.0);
+        $fg = (float) ($block['frais_generaux'][$ym] ?? 0.0) + ((float) ($block['cout_mo_fg'][$ym] ?? 0.0));
         $tot_fg += $fg;
         print '<td class="right" style="white-space:nowrap;">'.price($fg).' €</td>';
     }
@@ -286,7 +337,8 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     $tot_rn = 0.0;
     foreach ($months as $ym) {
         $ca_m = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0));
-        $rn   = $ca_m - $tot_faf_by_month[$ym] - ((float) ($block['cout_mo'][$ym] ?? 0.0)) - ((float) ($block['frais_generaux'][$ym] ?? 0.0));
+        $fg   = (float) ($block['frais_generaux'][$ym] ?? 0.0) + ((float) ($block['cout_mo_fg'][$ym] ?? 0.0));
+        $rn   = $ca_m - $tot_faf_by_month[$ym] - ((float) ($block['cout_mo'][$ym] ?? 0.0)) - $fg;
         $tot_rn += $rn;
         print '<td class="right" style="white-space:nowrap;"><strong>'.price($rn).' €</strong></td>';
     }
@@ -315,7 +367,9 @@ if (empty($projets)) {
 
         $raw_st     = $p['status_label'] ?? 'Non démarré';
         $st_trans   = isset($status_key_map[$raw_st]) ? $langs->trans($status_key_map[$raw_st]) : $raw_st;
-        $badge_html = ' <span class="badge '.dol_escape_htmltag($p['status_badge'] ?? 'badge-status0').' marginleftonly">'.dol_escape_htmltag($st_trans).' ('.price((float) ($p['progress_pct'] ?? 0.0)).' %)</span>';
+        $badge_html = !empty($p['is_stock_fg'])
+            ? ' <span class="badge badge-status1 marginleftonly">Stock / Frais généraux</span>'
+            : ' <span class="badge '.dol_escape_htmltag($p['status_badge'] ?? 'badge-status0').' marginleftonly">'.dol_escape_htmltag($st_trans).' ('.price((float) ($p['progress_pct'] ?? 0.0)).' %)</span>';
 
         print '<div class="fichecenter">';
         print '<div class="titre" style="margin-bottom:4px;">'.$proj_link.$badge_html.'</div>';

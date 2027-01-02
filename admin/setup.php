@@ -31,10 +31,14 @@ $general_consts = array(
     'ANALYSECHANTIER_HEURE_JOUR'       => '7.8',
 );
 
+$project_consts = array(
+    'ANALYSECHANTIER_REF_STOCK_FG' => '0 %',
+);
+
 if ($action === 'update') {
     $error = 0;
-    foreach (array_merge($account_consts, $general_consts) as $key => $default_val) {
-        $val = trim((string) GETPOST($key, 'alpha'));
+    foreach (array_merge($account_consts, $general_consts, $project_consts) as $key => $default_val) {
+        $val = trim((string) GETPOST($key, 'alphanohtml'));
         if ($val === '') { $val = $default_val; }
         if (dolibarr_set_const($db, $key, $val, 'chaine', 0, '', $conf->entity) <= 0) {
             $error++;
@@ -97,7 +101,24 @@ foreach ($account_consts as $key => $default_val) {
     print '<td class="opacitymedium">'.$langs->trans($key.'Tooltip').'</td>';
     print '</tr>';
 }
-print '</table><br>';
+print '</table>';
+
+print '<br><table class="noborder centpercent">';
+print '<tr class="liste_titre">';
+print '<td>Paramètres Projets Stock / Dépôt</td>';
+print '<td>'.$langs->trans("Value").'</td>';
+print '<td>'.$langs->trans("Description").'</td>';
+print '</tr>';
+
+foreach ($project_consts as $key => $default_val) {
+    $cur_val = (getDolGlobalString($key) !== '') ? getDolGlobalString($key) : $default_val;
+    print '<tr class="oddeven">';
+    print '<td class="titlefield"><strong>Référence projets Stock / Dépôt</strong></td>';
+    print '<td><input type="text" name="'.$key.'" value="'.dol_escape_htmltag($cur_val).'" class="flat minwidth200"></td>';
+    print '<td class="opacitymedium">Tout projet dont la référence contient cette chaîne (défaut : <code>0 COUFFIGNAL</code>) classe ses dépenses en Stock et ses heures en Frais généraux.</td>';
+    print '</tr>';
+}
+print '</table>';
 
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';

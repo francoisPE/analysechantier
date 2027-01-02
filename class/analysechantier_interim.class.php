@@ -126,13 +126,14 @@ class AnalyseChantierInterim
         $this->detectUserDuplicates($audit_users);
         uasort($audit_users, static fn($a, $b) => (($b['is_interim'] || $b['dup_interim']) <=> ($a['is_interim'] || $a['dup_interim'])) ?: strcmp($a['fullname'], $b['fullname']));
 
-        $global_hours       = array_fill_keys($months, 0.0);
-        $global_hours_valor = array_fill_keys($months, 0.0);
-        $global_faf_ht      = array_fill_keys($months, 0.0);
-        $global_faf_items   = array();
-        $by_project         = array();
+        $global_hours_chantier = array_fill_keys($months, 0.0);
+        $global_hours_fg       = array_fill_keys($months, 0.0);
+        $global_hours          = array_fill_keys($months, 0.0);
+        $global_hours_valor    = array_fill_keys($months, 0.0);
+        $global_faf_ht         = array_fill_keys($months, 0.0);
+        $global_faf_items      = array();
+        $by_project            = array();
 
-        // 1. Heures intérimaires pointées par chantier et par mois
         $sql_t = "SELECT et.fk_user, et.element_date, et.element_duration, COALESCE(p.rowid, 0) AS pid, COALESCE(p.ref, 'SANS-PROJ') AS pref, COALESCE(p.title, 'Sans projet') AS ptitle FROM ".MAIN_DB_PREFIX."element_time et LEFT JOIN ".MAIN_DB_PREFIX."projet_task t ON t.rowid = et.fk_element LEFT JOIN ".MAIN_DB_PREFIX."projet p ON p.rowid = t.fk_projet WHERE et.elementtype = 'task' AND (p.entity = ".$ent." OR p.rowid IS NULL)".($project_id > 0 ? " AND p.rowid = ".$project_id : "");
         if (($res_t = $this->db->query($sql_t))) {
             while ($ot = $this->db->fetch_object($res_t)) {
@@ -142,11 +143,20 @@ class AnalyseChantierInterim
                 if (isset($audit_users[$uid]) && isset($months_set[$ym])) {
                     $audit_users[$uid]['hours'] += $h;
                     if ($audit_users[$uid]['is_interim']) {
-                        $pid = (int) $ot->pid;
+                        $pid   = (int) $ot->pid;
+                        $pref  = (string) $ot->pref;
+                        $is_fg = $this->parent->isStockFgProjectRef($pref);
+
                         $global_hours[$ym]       += $h;
                         $global_hours_valor[$ym] += $h * $cout_h;
+                        if ($is_fg) {
+                            $global_hours_fg[$ym] += $h;
+                        } else {
+                            $global_hours_chantier[$ym] += $h;
+                        }
+
                         if (!isset($by_project[$pid])) {
-                            $by_project[$pid] = array('id' => $pid, 'ref' => (string) $ot->pref, 'titre' => (string) $ot->ptitle, 'hours' => array_fill_keys($months, 0.0));
+                            $by_project[$pid] = array('id' => $pid, 'ref' => $pref, 'titre' => (string) $ot->ptitle, 'is_stock_fg' => $is_fg, 'hours' => array_fill_keys($months, 0.0));
                         }
                         $by_project[$pid]['hours'][$ym] += $h;
                     }
@@ -174,6 +184,8 @@ class AnalyseChantierInterim
             'audit_users'        => $audit_users,
             'global_hours'       => $global_hours,
             'global_hours_valor' => $global_hours_valor,
+            'global_hours_chantier' => $global_hours_chantier,
+            'global_hours_fg'    => $global_hours_fg,
             'global_faf_ht'      => $global_faf_ht,
             'global_faf_items'   => $global_faf_items,
             'by_project'         => $by_project,

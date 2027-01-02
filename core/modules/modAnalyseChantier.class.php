@@ -61,6 +61,7 @@ class modAnalyseChantier extends DolibarrModules
             array('ANALYSECHANTIER_SEUIL_ECART', 'chaine', '0.10', 'Seuil de tolérance d\'écart en euros HT', 0),
             array('ANALYSECHANTIER_COUTHORAIREMOYEN', 'chaine', '30', 'Coût horaire moyen de main-d\'œuvre (€ HT/h)', 0),
             array('ANALYSECHANTIER_HEURE_JOUR', 'chaine', '7.8', 'Nombre d\'heures travaillées par jour', 0),
+            array('ANALYSECHANTIER_REF_STOCK_FG', 'chaine', '0 %', 'Chaîne de référence des projets Stock / Dépôt', 0)
         );
 
         // Permissions du module Analyse Chantier
