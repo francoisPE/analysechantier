@@ -268,19 +268,52 @@ class AnalyseChantierDispatch
     {
         global $conf;
         $ent = (int) $conf->entity;
-        $fac = array();
         $faf = array();
+        $fac           = array();
+        $to_assign_map = array();
 
-        $sql_fac  = "SELECT fac, fac_ref, fac_type, datef, mois, facdet, description, qty, total_ht, account_number, projet, projet_ref, projet_titre ";
-        $sql_fac .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task WHERE statut_lien = 'ORPHELIN' AND entity = ".$ent." AND (projet = 0 OR is_same_tier = 1)";
-        if ($project_id > 0) { $sql_fac .= " AND projet = ".$project_id; }
-        $sql_fac .= " ORDER BY datef DESC, fac_ref DESC, facdet ASC";
+        $sql_fac  = "SELECT c.fac, c.fac_ref, c.fac_type, c.datef, c.mois, c.facdet, c.description, c.qty, c.total_ht, c.account_number, ";
+        $sql_fac .= "c.dev, p.ref AS dev_ref, c.devdet, c.projet, c.projet_ref, c.projet_titre ";
+        $sql_fac .= "FROM ".MAIN_DB_PREFIX."an_cache_facdet_task c ";
+        $sql_fac .= "LEFT JOIN ".MAIN_DB_PREFIX."propal p ON p.rowid = c.dev ";
+        $sql_fac .= "WHERE c.statut_lien = 'ORPHELIN' AND c.entity = ".$ent." AND (c.projet = 0 OR c.is_same_tier = 1) AND COALESCE(c.fk_prev_id, 0) = 0 ";
+        if ($project_id > 0) { $sql_fac .= " AND c.projet = ".$project_id; }
+        $sql_fac .= " ORDER BY c.datef DESC, c.fac_ref DESC, c.facdet ASC";
+
         $res_fac = $this->db->query($sql_fac);
         if ($res_fac) {
             while ($obj = $this->db->fetch_object($res_fac)) {
                 $acc = (string) $obj->account_number;
-                if ($this->parent->getFacSpecialType($acc) === null && str_starts_with($acc, '7')) {
-                    $obj->net_ht = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
+                if ($this->parent->getFacSpecialType($acc) !== null || !str_starts_with($acc, '7')) { continue; }
+                $net = $this->parent->getNetLineTotalHT((int) $obj->facdet, (int) $obj->fac_type, (float) $obj->total_ht);
+                $obj->net_ht = $net;
+
+                if ((int) ($obj->devdet ?? 0) > 0 && (int) $obj->projet > 0) {
+                    $pid = (int) $obj->projet;
+                    if (!isset($to_assign_map[$pid])) {
+                        $to_assign_map[$pid] = array(
+                            'projet_id'    => $pid,
+                            'projet_ref'   => (string) $obj->projet_ref,
+                            'projet_titre' => (string) $obj->projet_titre,
+                            'devis'        => array(),
+                            'nb_lignes'    => 0,
+                            'total_ht'     => 0.0,
+                            'tasks'        => array(),
+                        );
+                        $res_t = $this->db->query("SELECT ref, label FROM ".MAIN_DB_PREFIX."projet_task WHERE fk_projet = ".$pid." ORDER BY rang ASC, rowid ASC");
+                        if ($res_t) {
+                            while ($ot = $this->db->fetch_object($res_t)) {
+                                $to_assign_map[$pid]['tasks'][] = trim($ot->ref.' - '.$ot->label, ' -');
+                            }
+                        }
+                    }
+                    $did = (int) ($obj->dev ?? 0);
+                    if ($did > 0 && !empty($obj->dev_ref)) {
+                        $to_assign_map[$pid]['devis'][$did] = (string) $obj->dev_ref;
+                    }
+                    $to_assign_map[$pid]['nb_lignes']++;
+                    $to_assign_map[$pid]['total_ht'] += $net;
+                } else {
                     $fac[] = $obj;
                 }
             }
@@ -300,7 +333,11 @@ class AnalyseChantierDispatch
             }
         }
 
-        return array('fac' => $fac, 'faf' => $faf);
+        return array(
+            'fac'           => $fac,
+            'fac_to_assign' => array_values($to_assign_map),
+            'faf'           => $faf,
+        );
     }
 
     public function saveExtrafieldLinks(string $table_base, array $links, bool $allow_project_level = true): int

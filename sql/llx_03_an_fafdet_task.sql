@@ -52,7 +52,8 @@ ancrage_faf AS (
             LIMIT 1
         ) AS matched_cfdet_id,
         COALESCE(faf.fk_projet, MIN(cde_anc.fk_projet)) AS base_projet_id,
-        CAST(COALESCE(NULLIF(TRIM(CAST(fafdet_ext.linktask AS CHAR)), ''), '0') AS SIGNED)  AS manual_task_id,
+        CAST(COALESCE(NULLIF(TRIM(CAST(fafdet_ext.linktask AS CHAR)), ''), '0') AS SIGNED) AS manual_task_id,
+        COALESCE(prod_ext.fraisgeneraux, 0) AS is_frais_generaux,
         stp.nb_tasks,
         stp.unique_task_id
     FROM llx_facture_fourn faf
@@ -60,22 +61,37 @@ ancrage_faf AS (
     LEFT JOIN llx_an_cdefaf cdefaf ON cdefaf.faf = faf.rowid
     LEFT JOIN llx_commande_fournisseur cde_anc ON cde_anc.rowid = cdefaf.cde
     LEFT JOIN llx_facture_fourn_det_extrafields fafdet_ext ON fafdet_ext.fk_object = fafdet.rowid
+    LEFT JOIN llx_product_extrafields prod_ext ON prod_ext.fk_object = fafdet.fk_product
     LEFT JOIN stats_taches_projet stp ON stp.projet_id = COALESCE(faf.fk_projet, cde_anc.fk_projet)
     WHERE faf.fk_statut > 0
       AND faf.type != 3
       AND fafdet.product_type != 9
       AND COALESCE(fafdet.fk_remise_except, 0) = 0
-    GROUP BY fafdet.rowid, faf.rowid, faf.fk_projet, fafdet.qty, fafdet.pu_ht, fafdet.fk_product, fafdet.description, fafdet.rang, fafdet_ext.linktask, stp.nb_tasks, stp.unique_task_id
+    GROUP BY fafdet.rowid, faf.rowid, faf.fk_projet, fafdet.qty, fafdet.pu_ht, fafdet.fk_product, fafdet.description, fafdet.rang, fafdet_ext.linktask, prod_ext.fraisgeneraux, stp.nb_tasks, stp.unique_task_id
 ),
 chaine_faf AS (
     SELECT
         anc.fafdet_id, anc.cde_id, lct.cde_prod_id,
         COALESCE(anc.base_projet_id, lct.projet_id) AS projet_id,
-        CASE WHEN anc.manual_task_id = -1 THEN -1 WHEN anc.manual_task_id > 0 THEN anc.manual_task_id WHEN lct.task_id > 0 THEN lct.task_id WHEN anc.nb_tasks = 1 THEN anc.unique_task_id ELSE NULL END AS task_id,
-        CASE WHEN anc.manual_task_id = -1 THEN '1_PROJET_SEUL' WHEN anc.manual_task_id > 0 THEN '2_MANUEL' WHEN lct.task_id > 0 THEN '3_AUTO_CDE' WHEN anc.nb_tasks = 1 THEN '4_AUTO_MONO_TACHE' ELSE NULL END AS statut_lien
+        CASE
+            WHEN anc.manual_task_id = -1 THEN -1
+            WHEN anc.manual_task_id > 0 THEN anc.manual_task_id
+            WHEN anc.is_frais_generaux = 1 THEN -1
+            WHEN lct.task_id > 0 THEN lct.task_id
+            WHEN anc.nb_tasks = 1 THEN anc.unique_task_id
+            ELSE NULL
+        END AS task_id,
+        CASE
+            WHEN anc.manual_task_id = -1 THEN '1_PROJET_SEUL'
+            WHEN anc.manual_task_id > 0 THEN '2_MANUEL'
+            WHEN anc.is_frais_generaux = 1 THEN '2_FRAIS_GENERAUX'
+            WHEN lct.task_id > 0 THEN '3_AUTO_CDE'
+            WHEN anc.nb_tasks = 1 THEN '4_AUTO_MONO_TACHE'
+            ELSE NULL
+        END AS statut_lien
     FROM ancrage_faf anc
     LEFT JOIN lignes_cdefourn lct ON lct.cfdet_id = anc.matched_cfdet_id
-    WHERE lct.task_id > 0 OR anc.manual_task_id > 0 OR anc.manual_task_id = -1 OR anc.nb_tasks = 1
+    WHERE lct.task_id > 0 OR anc.manual_task_id > 0 OR anc.manual_task_id = -1 OR anc.is_frais_generaux = 1 OR anc.nb_tasks = 1
     UNION ALL
     SELECT
         fafdet_avoir.rowid, cf.cde_id, cf.cde_prod_id, cf.projet_id, cf.task_id, cf.statut_lien
@@ -103,6 +119,7 @@ base_faf AS (
         faf.type AS faf_type, faf.fk_statut, faf.entity, faf.fk_soc, fafdet.rowid AS fafdet, fafdet.rang, fafdet.description,
         fafdet.qty, fafdet.pu_ht AS subprice, fafdet.total_ht,
         COALESCE(fafdet.fk_product, cf.cde_prod_id, 0) AS resolved_prod_id,
+        anc.is_frais_generaux,
         COALESCE(NULLIF(aa.account_number, ''), NULLIF(prod_line.accountancy_code_buy, ''), '600000') AS account_number,
         COALESCE(faf.fk_projet, cf.projet_id, anc.cde_projet_id, 0) AS resolved_projet_id,
         cf.task_id AS cf_task_id, cf.statut_lien AS cf_statut_lien,
@@ -122,6 +139,7 @@ SELECT
     b.faf, b.faf_ref, b.faf_ref_supplier, b.datef, b.mois, b.faf_type, b.fk_statut, b.entity,
     soc.rowid AS soc_id, soc.nom AS fourn_nom, b.fafdet, b.rang, b.description, b.qty, b.subprice, b.total_ht,
     b.account_number, prod.rowid AS prod_id, prod.ref AS prod_ref, prod.label AS prod_label,
+    b.is_frais_generaux,
     b.cde_ids, b.cde_refs, b.cde_total_ht,
     b.resolved_projet_id AS projet, proj.ref AS projet_ref, proj.title AS projet_titre,
     COALESCE(stp.nb_tasks, 0) AS nb_tasks_projet,

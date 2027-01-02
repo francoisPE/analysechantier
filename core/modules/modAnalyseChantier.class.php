@@ -189,6 +189,22 @@ class modAnalyseChantier extends DolibarrModules
             'user'     => 2,
         );
         $r++;
+        // Frais généraux (Produits et Services)
+        $this->menu[$r++] = array(
+            'fk_menu'  => 'fk_mainmenu=analysechantier',
+            'type'     => 'left',
+            'titre'    => 'MenuFraisGeneraux',
+            'mainmenu' => 'analysechantier',
+            'leftmenu' => 'analysechantier_frais_generaux',
+            'url'      => '/analysechantier/tabs/frais_generaux.php',
+            'langs'    => 'analysechantier@analysechantier',
+            'position' => 155,
+            'enabled'  => 'isModEnabled("analysechantier") && (isModEnabled("product") || isModEnabled("service"))',
+            'perms'    => '$user->hasRight("analysechantier", "menu", "read")',
+            'target'   => '',
+            'user'     => 2,
+        );
+
     }
 
     public function init($options = '')
@@ -273,6 +289,27 @@ class modAnalyseChantier extends DolibarrModules
                 '1'
             );
         }
+        // Extrafield booléen "fraisgeneraux" sur les produits et services (product)
+        $extrafields->addExtraField(
+            'fraisgeneraux',
+            'Frais généraux',
+            'boolean',
+            101,
+            '',
+            'product',
+            0,
+            0,
+            '',
+            '',
+            1,
+            '',
+            1,
+            '',
+            '',
+            $conf->entity,
+            'analysechantier@analysechantier',
+            '1'
+        );
 
         $result = $this->_load_tables('/analysechantier/sql/');
         if ($result < 0) {

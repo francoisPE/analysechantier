@@ -220,3 +220,12 @@ SaveLinksButton = Enregistrer les liaisons
 FilterShowAllLines = -- Toutes les lignes --
 FilterOnlyNotAffected = Non affectées uniquement
 MarketInvoicesDetail = Détail Factures (qty × subprice × (1 - remise%))
+
+MenuFraisGeneraux=Frais généraux
+FraisGenerauxPageTitle=Classification des Frais Généraux (Produits & Services)
+FraisGenerauxHelp=Cochez les produits et services correspondant à des frais généraux afin de les isoler dans l'analyse financière.
+FraisGenerauxStatusCol=Frais généraux
+OnlyFraisGenerauxYes=Frais généraux uniquement
+OnlyFraisGenerauxNo=Hors frais généraux
+FraisGenerauxSavedCount=%s produit(s)/service(s) mis à jour.
+NoProductOrServiceFound=Aucun produit ou service trouvé.
