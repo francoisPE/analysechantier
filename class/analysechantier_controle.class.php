@@ -201,7 +201,14 @@ class AnalyseChantierControle
             return array_map(static fn(array $x): array => array('label' => $x['label'], 'url' => $x['url']), $by_task[$task_id]['items'] ?? array());
         }
 
-        $res = match (true) {
+        if ($type === 'faf_prod_Z_INTERIM') {
+            $res = $cat->calcInterimFaf($projet_id, $mois);
+        } elseif (str_starts_with($type, 'faf_prod_')) {
+            $pkey    = substr($type, 9);
+            $fk_prod = ($pkey === 'P_LIBRE') ? 0 : (int) str_replace('P_', '', $pkey);
+            $res     = $cat->calcFafByProduct($projet_id, $mois, $fk_prod);
+        } else {
+            $res = match (true) {
             $type === 'fac_brute'                    => array('total' => 0.0, 'items' => array_merge(
                 $cat->calcDispFac($projet_id, $mois)['items'],
                 $cat->calcOrphFac($projet_id, $mois)['items'],

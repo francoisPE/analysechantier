@@ -229,3 +229,6 @@ OnlyFraisGenerauxYes=Frais généraux uniquement
 OnlyFraisGenerauxNo=Hors frais généraux
 FraisGenerauxSavedCount=%s produit(s)/service(s) mis à jour.
 NoProductOrServiceFound=Aucun produit ou service trouvé.
+
+ANALYSECHANTIER_COMPTES_INTERIM=Comptes intérimaires
+ANALYSECHANTIER_COMPTES_INTERIMTooltip=Préfixes des comptes comptables d'intérim (ex: 621%). Ces achats sont regroupés sur la ligne Intérimaires et remplacent les heures des intérimaires.

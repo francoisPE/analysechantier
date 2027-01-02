@@ -769,4 +769,20 @@ class AnalyseChantierCategorie
             'items' => array_merge($res_fac['items'], $res_faf['items']),
         );
     }
+    /** Colonne détail : Achats fournisseurs intérimaires (compte 621%) */
+    public function calcInterimFaf(int $projet_id, string $mois): array
+    {
+        $grouped = array();
+        foreach ($this->getCachedFafViewRows($projet_id, $mois) as $obj) {
+            $acc = (string) $obj->account_number;
+            if (!$this->parent->isInterimAccount($acc)) { continue; }
+            $fid = (int) $obj->faf;
+            if (!isset($grouped[$fid])) {
+                $grouped[$fid] = array('ref' => (string) $obj->faf_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
+            }
+            $grouped[$fid]['amount'] += (float) $obj->total_ht;
+        }
+        return $this->finalizeGrouped($grouped, false);
+    }
+
 }

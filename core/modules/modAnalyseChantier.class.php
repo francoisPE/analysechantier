@@ -57,6 +57,7 @@ class modAnalyseChantier extends DolibarrModules
             array('ANALYSECHANTIER_COMPTES_CIE', 'chaine', '70471%', 'Préfixes des comptes CIE', 0),
             array('ANALYSECHANTIER_COMPTES_REVISION', 'chaine', '70472%', 'Préfixes des comptes de révision de prix', 0),
             array('ANALYSECHANTIER_COMPTES_RG', 'chaine', '4117%', 'Préfixes des comptes de retenue de garantie', 0),
+            array('ANALYSECHANTIER_COMPTES_INTERIM', 'chaine', '621%', 'Préfixes des comptes intérimaires', 0),
             array('ANALYSECHANTIER_SEUIL_ECART', 'chaine', '0.10', 'Seuil de tolérance d\'écart en euros HT', 0),
             array('ANALYSECHANTIER_COUTHORAIREMOYEN', 'chaine', '30', 'Coût horaire moyen de main-d\'œuvre (€ HT/h)', 0),
             array('ANALYSECHANTIER_HEURE_JOUR', 'chaine', '7.8', 'Nombre d\'heures travaillées par jour', 0),
@@ -204,6 +205,23 @@ class modAnalyseChantier extends DolibarrModules
             'target'   => '',
             'user'     => 2,
         );
+        $r++;
+        // Vérification Intérimaires
+        $this->menu[$r++] = array(
+            'fk_menu'  => 'fk_mainmenu=analysechantier',
+            'type'     => 'left',
+            'titre'    => 'Vérif. Intérimaires',
+            'mainmenu' => 'analysechantier',
+            'leftmenu' => 'analysechantier_verif_interimaire',
+            'url'      => '/analysechantier/tabs/verif_interimaire.php',
+            'langs'    => 'analysechantier@analysechantier',
+            'position' => 160,
+            'enabled'  => 'isModEnabled("analysechantier")',
+            'perms'    => '$user->hasRight("analysechantier", "menu", "read")',
+            'target'   => '',
+            'user'     => 2,
+        );
+
 
     }
 
@@ -309,6 +327,23 @@ class modAnalyseChantier extends DolibarrModules
             $conf->entity,
             'analysechantier@analysechantier',
             '1'
+        );
+
+        $extrafields->addExtraField(
+            'interimaire',                  // Code attribut (llx_user_extrafields.interimaire)
+            'Intérimaire',                  // Libellé affiché sur la fiche utilisateur
+            'boolean',                      // Type case à cocher
+            100,                            // Position
+            '',                             // Taille
+            'user',                         // Élément cible : Utilisateur (llx_user)
+            0,                              // Unique
+            0,                              // Obligatoire
+            '0',                            // Valeur par défaut
+            '',                             // Paramètres
+            1,                              // Toujours modifiable
+            '',                             // Droits lecture
+            '1',                            // Visibilité (liste + fiche)
+            'Cochez si ce salarié est intérimaire (ses heures seront exclues de la MO interne au profit des factures 621).'
         );
 
         $result = $this->_load_tables('/analysechantier/sql/');

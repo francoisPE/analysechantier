@@ -22,6 +22,7 @@ $account_consts = array(
     'ANALYSECHANTIER_COMPTES_CIE'             => '70471%',
     'ANALYSECHANTIER_COMPTES_REVISION'        => '70472%',
     'ANALYSECHANTIER_COMPTES_RG'              => '4117%',
+    'ANALYSECHANTIER_COMPTES_INTERIM'         => '621%',
 );
 
 $general_consts = array(

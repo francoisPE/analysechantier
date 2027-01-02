@@ -15,6 +15,7 @@ require_once __DIR__.'/analysechantier_categorie.class.php';
 require_once __DIR__.'/analysechantier_controle.class.php';
 require_once __DIR__.'/analysechantier_recap.class.php';
 require_once __DIR__.'/analysechantier_dispatch.class.php';
+require_once __DIR__.'/analysechantier_interim.class.php';
 
 class AnalyseChantier
 {
@@ -25,6 +26,7 @@ class AnalyseChantier
     public AnalyseChantierControle $controle;
     public AnalyseChantierRecap $recap;
     public AnalyseChantierDispatch $dispatch;
+    public AnalyseChantierInterim $interim;
 
     public function __construct(DoliDB $db)
     {
@@ -35,6 +37,7 @@ class AnalyseChantier
         $this->controle  = new AnalyseChantierControle($this);
         $this->recap     = new AnalyseChantierRecap($this);
         $this->dispatch  = new AnalyseChantierDispatch($this);
+        $this->interim = new AnalyseChantierInterim($this);
 
         $this->syncDirtyCache();
     }
@@ -127,7 +130,6 @@ class AnalyseChantier
     /** @return array<int, Project> */
     public function getEntityProjects(int $project_id = 0, array $only_ids = array()): array
     {
-        global $user;
         $list = array();
         if ($project_id > 0) {
             $p = new Project($this->db);
@@ -137,15 +139,20 @@ class AnalyseChantier
             return $list;
         }
 
-        $p_static = new Project($this->db);
-        $allowed  = $p_static->getProjectsAuthorizedForUser($user, 1, 1);
-        if (is_array($allowed)) {
-            foreach (array_keys($allowed) as $pid) {
-                $pid = (int) $pid;
-                if ($pid <= 0 || (!empty($only_ids) && !isset($only_ids[$pid]))) {
-                    continue;
-                }
-                $p = new Project($this->db);
+        $sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."projet WHERE entity IN (".getEntity('project').")";
+        if (!empty($only_ids)) {
+            $clean_ids = array_filter(array_map('intval', array_keys($only_ids)), static fn($id) => $id > 0);
+            if (empty($clean_ids)) {
+                return $list;
+            }
+            $sql .= " AND rowid IN (".implode(',', $clean_ids).")";
+        }
+
+        $res = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $pid = (int) $obj->rowid;
+                $p   = new Project($this->db);
                 if ($p->fetch($pid) > 0) {
                     $list[$pid] = $p;
                 }
@@ -362,21 +369,27 @@ class AnalyseChantier
 
         return $html;
     }
-    /**
-     * Retourne les temps passés via la méthode native Task::fetchTimeSpentArray() de Dolibarr V21.
-     * @return array<int, array<int, array{date: int, duration: float}>>
-     */
-    public function getProjectTasksTimeSpent(int $project_id): array
+    /** Vérifie si un numéro de compte comptable correspond aux intérimaires (défaut 621%) */
+    public function isInterimAccount(string $account_number): bool
     {
-        $by_task = array();
+        return $this->matchAccountPattern($account_number, getDolGlobalString('ANALYSECHANTIER_COMPTES_INTERIM', '621%'));
+    }
+
+    /**
+     * Retourne les temps passés séparés entre salariés internes et intérimaires (u.job = 'INTERIMAIRE' ou ue.interimaire = 1).
+     * @return array{internal: array<int, array<int, array{date: int, duration: float}>>, interim: array<int, array<int, array{date: int, duration: float}>>}
+     */
+    public function getProjectTasksTimeSpentSplit(int $project_id): array
+    {
+        $res_split = array('internal' => array(), 'interim' => array());
         if ($project_id <= 0) {
-            return $by_task;
+            return $res_split;
         }
 
         $task_static = new Task($this->db);
         $raw_tasks   = $task_static->getTasksArray(null, null, $project_id);
         if (!is_array($raw_tasks) || empty($raw_tasks)) {
-            return $by_task;
+            return $res_split;
         }
 
         $task_ids = array();
@@ -384,24 +397,34 @@ class AnalyseChantier
             $task_ids[] = (int) $t->id;
         }
 
-        $times = $task_static->fetchTimeSpentArray("AND fk_element IN (".implode(',', $task_ids).")");
-        if (is_array($times)) {
-            foreach ($times as $ts) {
-                $ts_obj   = is_object($ts) ? $ts : (object) $ts;
-                $tid      = (int) ($ts_obj->fk_element ?? $ts_obj->fk_task ?? 0);
-                $raw_date = $ts_obj->element_date ?? $ts_obj->timespent_date ?? $ts_obj->task_date ?? 0;
-                $date_ts  = is_numeric($raw_date) ? (int) $raw_date : $this->db->jdate($raw_date);
-                $dur      = (float) ($ts_obj->element_duration ?? $ts_obj->timespent_duration ?? $ts_obj->task_duration ?? 0.0);
+        $sql  = "SELECT et.fk_element, et.element_date, et.element_duration, ";
+        $sql .= "CASE WHEN UPPER(TRIM(COALESCE(u.job, ''))) = 'INTERIMAIRE' OR COALESCE(ue.interimaire, 0) = 1 THEN 1 ELSE 0 END AS is_interim ";
+        $sql .= "FROM ".MAIN_DB_PREFIX."element_time et ";
+        $sql .= "INNER JOIN ".MAIN_DB_PREFIX."user u ON u.rowid = et.fk_user ";
+        $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields ue ON ue.fk_object = u.rowid ";
+        $sql .= "WHERE et.elementtype = 'task' AND et.fk_element IN (".implode(',', $task_ids).")";
 
+        $res = $this->db->query($sql);
+        if ($res) {
+            while ($obj = $this->db->fetch_object($res)) {
+                $tid     = (int) $obj->fk_element;
+                $date_ts = $this->db->jdate($obj->element_date);
                 if ($tid > 0 && $date_ts > 0) {
-                    $by_task[$tid][] = array(
+                    $bucket = ((int) $obj->is_interim === 1) ? 'interim' : 'internal';
+                    $res_split[$bucket][$tid][] = array(
                         'date'     => $date_ts,
-                        'duration' => $dur,
+                        'duration' => (float) $obj->element_duration,
                     );
                 }
             }
         }
-        return $by_task;
+        return $res_split;
+    }
+
+    /** Compatibilité ascendante : retourne uniquement les temps des salariés internes */
+    public function getProjectTasksTimeSpent(int $project_id): array
+    {
+        return $this->getProjectTasksTimeSpentSplit($project_id)['internal'];
     }
 
      /**

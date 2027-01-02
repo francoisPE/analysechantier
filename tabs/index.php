@@ -71,9 +71,6 @@ print '</form>';
  */
 function renderRollingTable(int $pid, array $block, array $months, array $faf_products, string $url_ajax, AnalyseChantier $analyse, Translate $langs): void
 {
-    $heure_jour   = $analyse->getHeuresParJour();
-    $cout_horaire = $analyse->getCoutHoraireMoyen();
-
     $makeTtAttrs = static function (int $proj_id, string $type, string $title, string $ym, float $val): string {
         if (abs($val) < 0.005) {
             return ' class="right"';
@@ -130,9 +127,9 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     foreach ($months as $ym) {
         $val = (float) ($block['fac_brute'][$ym] ?? 0.0);
         $tot_fac_brute += $val;
-        print '<td'.$makeTtAttrs($pid, 'fac_brute', 'FAC vente brute', $ym, $val).' style="border-right:'.$b_light.'; border-bottom:'.$b_bot_brute.';">'.price($val).' €</td>';
+        print '<td'.$makeTtAttrs($pid, 'fac_brute', 'FAC vente brute', $ym, $val).' style="border-right:'.$b_light.'; border-bottom:'.$b_bot_brute.'; white-space:nowrap;">'.price($val).' €</td>';
     }
-    print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_bot_brute.';">'.price($tot_fac_brute).' €</td>';
+    print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_bot_brute.'; white-space:nowrap;">'.price($tot_fac_brute).' €</td>';
     print '</tr>';
 
     // 2. Détails : fin du Cadre 1 (dont ...) puis Cadre 2 (CotraitanceFaf -> CIE)
@@ -146,13 +143,13 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
         print '<td style="padding-left:15px; border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_bot.';" class="opacitymedium">'.dol_escape_htmltag($slabel).'</td>';
         foreach ($months as $ym) {
             $val = (float) ($block[$skey][$ym] ?? 0.0);
-            print '<td'.$makeTtAttrs($pid, $skey, $slabel, $ym, $val).' style="border-right:'.$b_light.'; border-bottom:'.$b_bot.';">'.price($val).' €</td>';
+            print '<td'.$makeTtAttrs($pid, $skey, $slabel, $ym, $val).' style="border-right:'.$b_light.'; border-bottom:'.$b_bot.'; white-space:nowrap;">'.price($val).' €</td>';
         }
-        print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_bot.';">'.price($tot_sp).' €</td>';
+        print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_bot.'; white-space:nowrap;">'.price($tot_sp).' €</td>';
         print '</tr>';
     }
 
-    // 3. FAC vente nette (Haut du Cadre 3 - fond gris, texte normal)
+    // 3. FAC vente nette (Haut du Cadre 3)
     $bg_cadre3   = 'background-color:#e4e7ed;';
     $bg_cadre3_t = 'background-color:#d8dce4;';
     print '<tr class="oddeven">';
@@ -161,135 +158,143 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     foreach ($months as $ym) {
         $val = (float) ($block['fac'][$ym] ?? 0.0);
         $tot_fac += $val;
-        print '<td'.$makeTtAttrs($pid, 'tab_fac', $langs->trans('FacNetSales'), $ym, $val).' style="'.$bg_cadre3.' border-top:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px;">'.price($val).' €</td>';
+        print '<td'.$makeTtAttrs($pid, 'tab_fac', $langs->trans('FacNetSales'), $ym, $val).' style="'.$bg_cadre3.' border-top:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px; white-space:nowrap;">'.price($val).' €</td>';
     }
-    print '<td class="right" style="'.$bg_cadre3_t.' border-top:'.$b_thick.'; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px;">'.price($tot_fac).' €</td>';
+    print '<td class="right" style="'.$bg_cadre3_t.' border-top:'.$b_thick.'; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; padding-top:7px; padding-bottom:7px; white-space:nowrap;">'.price($tot_fac).' €</td>';
     print '</tr>';
 
-    // 4. Wec/FAE (Milieu du Cadre 3 - même fond gris, texte normal)
+    // 4. Wec/FAE (Milieu du Cadre 3)
     print '<tr class="oddeven">';
     print '<td style="'.$bg_cadre3.' border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:6px; padding-bottom:6px;">'.$langs->trans('WecFaeTitle').' <span class="opacitymedium small">'.$langs->trans('WecFaeSub').'</span></td>';
     $tot_wec = 0.0;
     foreach ($months as $ym) {
         $val = (float) ($block['wec_fae'][$ym] ?? 0.0);
         $tot_wec += $val;
-        print '<td'.$makeTtAttrs($pid, 'wec_fae', $langs->trans('WecFaeTitle').' '.$langs->trans('WecFaeSub'), $ym, $val).' style="'.$bg_cadre3.' border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:6px; padding-bottom:6px;">'.price($val).' €</td>';
+        print '<td'.$makeTtAttrs($pid, 'wec_fae', $langs->trans('WecFaeTitle').' '.$langs->trans('WecFaeSub'), $ym, $val).' style="'.$bg_cadre3.' border-right:'.$b_light.'; border-bottom:'.$b_light.'; padding-top:6px; padding-bottom:6px; white-space:nowrap;">'.price($val).' €</td>';
     }
-    print '<td class="right" style="'.$bg_cadre3_t.' border-right:'.$b_thick.'; border-bottom:'.$b_light.'; padding-top:6px; padding-bottom:6px;">'.price($tot_wec).' €</td>';
+    print '<td class="right" style="'.$bg_cadre3_t.' border-right:'.$b_thick.'; border-bottom:'.$b_light.'; padding-top:6px; padding-bottom:6px; white-space:nowrap;">'.price($tot_wec).' €</td>';
     print '</tr>';
 
-    // 5. FAC vente nette + Wec/FAE (Bas du Cadre 3 - EN GRAS + bordure épaisse en bas)
+    // 4bis. FAC vente nette + Wec/FAE (Bas du Cadre 3 - EN GRAS)
     print '<tr class="oddeven">';
     print '<td style="'.$bg_cadre3_t.' border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_thick.'; padding-top:7px; padding-bottom:7px;"><strong>'.$langs->trans('FacNetSales').' + '.$langs->trans('WecFaeTitle').'</strong></td>';
     $tot_ca_prod = 0.0;
     foreach ($months as $ym) {
         $val = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0));
         $tot_ca_prod += $val;
-        print '<td class="right" style="'.$bg_cadre3_t.' border-right:'.$b_light.'; border-bottom:'.$b_thick.'; padding-top:7px; padding-bottom:7px;"><strong>'.price($val).' €</strong></td>';
+        print '<td class="right" style="'.$bg_cadre3_t.' border-right:'.$b_light.'; border-bottom:'.$b_thick.'; padding-top:7px; padding-bottom:7px; white-space:nowrap;"><strong>'.price($val).' €</strong></td>';
     }
-    print '<td class="right" style="background-color:#cdd3de; border-right:'.$b_thick.'; border-bottom:'.$b_thick.'; padding-top:7px; padding-bottom:7px;"><strong>'.price($tot_ca_prod).' €</strong></td>';
+    print '<td class="right" style="background-color:#cdd3de; border-right:'.$b_thick.'; border-bottom:'.$b_thick.'; padding-top:7px; padding-bottom:7px; white-space:nowrap;"><strong>'.price($tot_ca_prod).' €</strong></td>';
     print '</tr>';
-    // Temps passé (Heures / Jours)
-    print '<tr class="oddeven">';
-    print '<td><strong>'.$langs->trans('RowHoursAndDays').'</strong></td>';
-    $tot_h = 0.0;
-    foreach ($months as $ym) {
-        $h_val  = (float) ($block['heures'][$ym] ?? 0.0);
-        $tot_h += $h_val;
-        $days   = $h_val / $heure_jour;
-        print '<td class="right">'.convertSecondToTime((int) round($h_val * 3600), 'allhourmin').' <span class="opacitymedium small">('.price(round($days, 1)).' '.$langs->trans('DaysShort').')</span></td>';
-    }
-    print '<td class="right" style="background-color:#f9f9f9;"><strong>'.convertSecondToTime((int) round($tot_h * 3600), 'allhourmin').'</strong> <span class="opacitymedium small">('.price(round($tot_h / $heure_jour, 1)).' '.$langs->trans('DaysShort').')</span></td>';
-    print '</tr>';
-
-    // Coût Main-d'œuvre (MO)
-    print '<tr class="oddeven">';
-    print '<td><strong>'.$langs->trans('RowLaborCost').'</strong> <span class="opacitymedium small">('.price($cout_horaire).' €/h)</span></td>';
-    $tot_mo = 0.0;
-    foreach ($months as $ym) {
-        $mo_val  = (float) ($block['cout_mo'][$ym] ?? 0.0);
-        $tot_mo += $mo_val;
-        print '<td class="right">'.price($mo_val).' €</td>';
-    }
-    print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_mo).' €</strong></td>';
-    print '</tr>';
+    // 5. Achats Fournisseurs par produit (hors Z_INTERIM qui est dans le Cadre 4 ci-dessous)
     $tot_faf_by_month = array_fill_keys($months, 0.0);
     foreach ($faf_products as $pkey => $plabel) {
-        if (!isset($block['faf_products'][$pkey])) { continue; }
-        $prow    = $block['faf_products'][$pkey];
-        $tot_p   = 0.0;
-        $tt_type = 'disp_faf_prod_'.$pkey;
+        if ($pkey === 'Z_INTERIM') { continue; }
+        $pdata   = $block['faf_products'][$pkey]['months'] ?? array();
+        $row_sum = 0.0;
+        foreach ($months as $ym) { $row_sum += (float) ($pdata[$ym] ?? 0.0); }
+        if (abs($row_sum) < 0.005) { continue; }
 
         print '<tr class="oddeven">';
-        print '<td style="padding-left:15px;"><strong>FAF :</strong> '.dol_escape_htmltag($plabel).'</td>';
+        print '<td style="padding-left:15px;">'.dol_escape_htmltag($plabel).'</td>';
         foreach ($months as $ym) {
-            $val = (float) ($prow['months'][$ym] ?? 0.0);
-            $tot_p += $val;
+            $val = (float) ($pdata[$ym] ?? 0.0);
             $tot_faf_by_month[$ym] += $val;
-            print '<td '.$makeTtAttrs($pid, $tt_type, 'FAF : '.$plabel, $ym, $val).'>'.price($val).' €</td>';
+            print '<td'.$makeTtAttrs($pid, 'faf_prod_'.$pkey, $plabel, $ym, $val).' style="white-space:nowrap;">'.price($val).' €</td>';
         }
-        print '<td class="right" style="background-color:#f9f9f9;">'.price($tot_p).' €</td>';
+        print '<td class="right" style="background-color:#f9f9f9; white-space:nowrap;">'.price($row_sum).' €</td>';
         print '</tr>';
     }
 
-    print '<tr class="oddeven" style="background-color:#f8f9fa;">';
-    print '<td><strong>'.$langs->trans('TotalFafPurchases').'</strong></td>';
-    $tot_faf_all = 0.0;
+    // 6. Cadre 4 : Temps passé + Coût main-d'œuvre + Temps intérimaires + FAF Intérimaires
+    $hj        = $analyse->getHeuresParJour();
+    $interim_m = $block['faf_products']['Z_INTERIM']['months'] ?? array();
     foreach ($months as $ym) {
-        $val = $tot_faf_by_month[$ym];
-        $tot_faf_all += $val;
-        print '<td '.$makeTtAttrs($pid, 'disp_faf', $langs->trans('TotalFafPurchases'), $ym, $val).'><strong>'.price($val).' €</strong></td>';
+        $tot_faf_by_month[$ym] += (float) ($interim_m[$ym] ?? 0.0);
     }
-    print '<td class="right" style="background-color:#eef4fa;"><strong>'.price($tot_faf_all).' €</strong></td>';
+
+    print '<tr class="oddeven">';
+    print '<td style="border-top:'.$b_thick.'; border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Temps passé (Salariés internes)</td>';
+    $tot_h = 0.0;
+    foreach ($months as $ym) {
+        $h = (float) ($block['heures'][$ym] ?? 0.0);
+        $tot_h += $h;
+        print '<td class="right" style="border-top:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($h).' h <span class="opacitymedium small">('.price($h / $hj).' j)</span></td>';
+    }
+    print '<td class="right" style="background-color:#f9f9f9; border-top:'.$b_thick.'; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($tot_h).' h <span class="opacitymedium small">('.price($tot_h / $hj).' j)</span></td>';
     print '</tr>';
 
-    //marge brute
+    print '<tr class="oddeven">';
+    print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">'.$langs->trans('LaborCost').'</td>';
+    $tot_mo = 0.0;
+    foreach ($months as $ym) {
+        $c = (float) ($block['cout_mo'][$ym] ?? 0.0);
+        $tot_mo += $c;
+        print '<td class="right" style="border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($c).' €</td>';
+    }
+    print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($tot_mo).' €</td>';
+    print '</tr>';
+
+    print '<tr class="oddeven">';
+    print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_light.';">Temps intérimaires</td>';
+    $tot_hi = 0.0;
+    foreach ($months as $ym) {
+        $hi = (float) ($block['heures_interim'][$ym] ?? 0.0);
+        $tot_hi += $hi;
+        print '<td class="right" style="border-right:'.$b_light.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($hi).' h <span class="opacitymedium small">('.price($hi / $hj).' j)</span></td>';
+    }
+    print '<td class="right" style="background-color:#f9f9f9; border-right:'.$b_thick.'; border-bottom:'.$b_light.'; white-space:nowrap;">'.price($tot_hi).' h <span class="opacitymedium small">('.price($tot_hi / $hj).' j)</span></td>';
+    print '</tr>';
+
+    print '<tr class="oddeven">';
+    print '<td style="border-left:'.$b_thick.'; border-right:'.$b_light.'; border-bottom:'.$b_thick.';"><strong>FAF Intérimaires</strong></td>';
+    $tot_fi = 0.0;
+    foreach ($months as $ym) {
+        $fi = (float) ($interim_m[$ym] ?? 0.0);
+        $tot_fi += $fi;
+        print '<td'.$makeTtAttrs($pid, 'faf_prod_Z_INTERIM', 'FAF Intérimaires', $ym, $fi).' style="border-right:'.$b_light.'; border-bottom:'.$b_thick.'; white-space:nowrap;"><strong>'.price($fi).' €</strong></td>';
+    }
+    print '<td class="right" style="background-color:#eef4fa; border-right:'.$b_thick.'; border-bottom:'.$b_thick.'; white-space:nowrap;"><strong>'.price($tot_fi).' €</strong></td>';
+    print '</tr>';
+
+    // 7. Marge brute chantier & Frais généraux & Résultat net
     print '<tr class="liste_total">';
-    print '<td><strong>'.$langs->trans('GrossMarginTitle').'</strong></td>';
-    $tot_marge = 0.0;
+    print '<td><strong>'.$langs->trans('GrossSiteMargin').'</strong></td>';
+    $tot_mb = 0.0;
     foreach ($months as $ym) {
-        $m_val = ((float) ($block['fac'][$ym] ?? 0.0))
-               + ((float) ($block['wec_fae'][$ym] ?? 0.0))
-               - $tot_faf_by_month[$ym]
-               - ((float) ($block['cout_mo'][$ym] ?? 0.0));
-        $tot_marge += $m_val;
-        $color = ($m_val < 0) ? ' style="color:#c00;"' : '';
-        print '<td class="right"'.$color.'><strong>'.price($m_val).' €</strong></td>';
+        $ca_m = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0));
+        $mb   = $ca_m - $tot_faf_by_month[$ym] - ((float) ($block['cout_mo'][$ym] ?? 0.0));
+        $tot_mb += $mb;
+        print '<td class="right" style="white-space:nowrap;"><strong>'.price($mb).' €</strong></td>';
     }
-    $tot_color = ($tot_marge < 0) ? ' style="color:#c00;"' : '';
-    print '<td class="right"'.$tot_color.'><strong>'.price($tot_marge).' €</strong></td>';
+    print '<td class="right" style="white-space:nowrap;"><strong>'.price($tot_mb).' €</strong></td>';
     print '</tr>';
 
-
-    $tot_fg_all = 0.0;
-    foreach ($months as $ym) { $tot_fg_all += (float) ($block['frais_generaux'][$ym] ?? 0.0); }
-
-    if (abs($tot_fg_all) >= 0.005) {
-        print '<tr class="oddeven" style="background-color:#f8f6fc;">';
-        print '<td><strong><span class="fas fa-building paddingright opacitymedium"></span>Frais généraux</strong></td>';
-        foreach ($months as $ym) {
-            $fg_val = (float) ($block['frais_generaux'][$ym] ?? 0.0);
-            print '<td '.$makeTtAttrs($pid, 'frais_generaux', 'Frais généraux', $ym, $fg_val).'>'.price($fg_val).' €</td>';
-        }
-        print '<td class="right" style="background-color:#f3effa;"><strong>'.price($tot_fg_all).' €</strong></td>';
-        print '</tr>';
-
-        print '<tr class="liste_total">';
-        print '<td><strong>Résultat net (après frais généraux)</strong></td>';
-        $tot_net_fg = 0.0;
-        foreach ($months as $ym) {
-            $m_val      = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0)) - $tot_faf_by_month[$ym] - ((float) ($block['cout_mo'][$ym] ?? 0.0));
-            $net_val    = $m_val - ((float) ($block['frais_generaux'][$ym] ?? 0.0));
-            $tot_net_fg += $net_val;
-            $color      = ($net_val < 0) ? ' style="color:#c00;"' : '';
-            print '<td class="right"'.$color.'><strong>'.price($net_val).' €</strong></td>';
-        }
-        $tot_net_color = ($tot_net_fg < 0) ? ' style="color:#c00;"' : '';
-        print '<td class="right"'.$tot_net_color.'><strong>'.price($tot_net_fg).' €</strong></td>';
-        print '</tr>';
+    print '<tr class="oddeven">';
+    print '<td>'.$langs->trans('GeneralExpenses').'</td>';
+    $tot_fg = 0.0;
+    foreach ($months as $ym) {
+        $fg = (float) ($block['frais_generaux'][$ym] ?? 0.0);
+        $tot_fg += $fg;
+        print '<td class="right" style="white-space:nowrap;">'.price($fg).' €</td>';
     }
+    print '<td class="right" style="background-color:#f9f9f9; white-space:nowrap;">'.price($tot_fg).' €</td>';
+    print '</tr>';
 
-    print '</table></div><br>';
+    print '<tr class="liste_total">';
+    print '<td><strong>'.$langs->trans('NetSiteResult').'</strong></td>';
+    $tot_rn = 0.0;
+    foreach ($months as $ym) {
+        $ca_m = ((float) ($block['fac'][$ym] ?? 0.0)) + ((float) ($block['wec_fae'][$ym] ?? 0.0));
+        $rn   = $ca_m - $tot_faf_by_month[$ym] - ((float) ($block['cout_mo'][$ym] ?? 0.0)) - ((float) ($block['frais_generaux'][$ym] ?? 0.0));
+        $tot_rn += $rn;
+        print '<td class="right" style="white-space:nowrap;"><strong>'.price($rn).' €</strong></td>';
+    }
+    print '<td class="right" style="white-space:nowrap;"><strong>'.price($tot_rn).' €</strong></td>';
+    print '</tr>';
+
+    print '</table>';
+    print '</div>';
 }
 
 if ($project_id <= 0 && $status_filter === '') {
