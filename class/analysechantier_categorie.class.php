@@ -262,22 +262,6 @@ class AnalyseChantierCategorie
         return $this->finalizeGrouped($grouped, true);
     }
 
-    public function calcCie(int $projet_id, string $mois): array
-    {
-        $res_fac = $this->queryFacdetColumn($projet_id, $mois, 'cie');
-        $grouped = array();
-        foreach ($this->getCachedFafViewRows($projet_id, $mois) as $obj) {
-            if ($this->parent->getFacSpecialType((string) $obj->account_number) !== 'cie') { continue; }
-            $fid = (int) $obj->faf;
-            if (!isset($grouped[$fid])) {
-                $grouped[$fid] = array('ref' => (string) $obj->faf_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
-            }
-            $grouped[$fid]['amount'] += (float) $obj->total_ht;
-        }
-        $res_faf = $this->finalizeGrouped($grouped, false);
-        return array('total' => round($res_fac['total'] + $res_faf['total'], 2), 'items' => array_merge($res_fac['items'], $res_faf['items']));
-    }
-
     public function calcWecFae(int $projet_id, string $mois): array
     {
         $grouped = array();
@@ -400,8 +384,12 @@ class AnalyseChantierCategorie
         }
 
         $cot     = $this->calcCotraitanceFaf($projet_id, $mois);
+        $cie_faf = $this->calcCieFaf($projet_id, $mois);
         $res_fac = $this->finalizeGrouped($grouped, false);
-        return array('total' => round($res_fac['total'] + $cot['total'], 2), 'items' => array_merge($res_fac['items'], $cot['items']));
+        return array(
+            'total' => round($res_fac['total'] + $cot['total'] + $cie_faf['total'], 2),
+            'items' => array_merge($res_fac['items'], $cot['items'], $cie_faf['items']),
+        );
     }
 
     public function calcTabFaf(int $projet_id, string $mois): array
@@ -434,7 +422,7 @@ class AnalyseChantierCategorie
                     $signed = ((float) $obj->credit) - ((float) $obj->debit);
                 } elseif ($mode === 'cpt_fac' && $obj->doc_type === 'supplier_invoice' && ($this->parent->isCotraitanceAccount($acc) || $this->parent->getFacSpecialType($acc) === 'cie')) {
                     $val    = ((float) $obj->debit) - ((float) $obj->credit);
-                    $signed = $this->parent->isCotraitanceAccount($acc) ? -$val : $val;
+                    $signed = -$val;
                 } elseif ($mode === 'cpt_faf' && $obj->doc_type === 'supplier_invoice' && !$this->parent->isCotraitanceAccount($acc) && $this->parent->getFacSpecialType($acc) !== 'cie' && str_starts_with($acc, '6')) {
                     $signed = ((float) $obj->debit) - ((float) $obj->credit);
                 }
@@ -770,5 +758,29 @@ class AnalyseChantierCategorie
             $grouped['FAF_BR_'.$faf->id] = array('ref' => (string) $faf->ref.' (brouillon)', 'amount' => (float) $faf->total_ht, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$faf->id);
         }
         return $this->finalizeGrouped($grouped, false);
+    }
+    /** Part CIE saisie sur factures fournisseurs (70471% côté achat, signée négativement en déduction de CA) */
+    public function calcCieFaf(int $projet_id, string $mois): array
+    {
+        $grouped = array();
+        foreach ($this->getCachedFafViewRows($projet_id, $mois) as $obj) {
+            if ($this->parent->getFacSpecialType((string) $obj->account_number) !== 'cie') { continue; }
+            $fid = (int) $obj->faf;
+            if (!isset($grouped[$fid])) {
+                $grouped[$fid] = array('ref' => (string) $obj->faf_ref, 'amount' => 0.0, 'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.$fid);
+            }
+            $grouped[$fid]['amount'] += (float) $obj->total_ht;
+        }
+        return $this->finalizeGrouped($grouped, true);
+    }
+
+    public function calcCie(int $projet_id, string $mois): array
+    {
+        $res_fac = $this->queryFacdetColumn($projet_id, $mois, 'cie');
+        $res_faf = $this->calcCieFaf($projet_id, $mois);
+        return array(
+            'total' => round($res_fac['total'] + $res_faf['total'], 2),
+            'items' => array_merge($res_fac['items'], $res_faf['items']),
+        );
     }
 }

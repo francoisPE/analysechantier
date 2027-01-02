@@ -429,8 +429,7 @@ class AnalyseChantierCalcul
 
     public function attachProjectsStatus(array &$projets, int $project_id = 0): void
     {
-        foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
-            if (isset($projets[$pid])) {
+            foreach ($this->parent->getEntityProjects($project_id, $projets) as $pid => $proj) {            if (isset($projets[$pid])) {
                 $st = $this->classifyProjectProgress($proj);
                 $projets[$pid]['status_label'] = $st['label'];
                 $projets[$pid]['status_badge'] = $st['badge'];
@@ -441,8 +440,7 @@ class AnalyseChantierCalcul
 
     public function attachProjectsMarketValues(array &$projets, int $project_id = 0): void
     {
-        foreach ($this->parent->getEntityProjects($project_id) as $pid => $proj) {
-            if (isset($projets[$pid])) {
+        foreach ($this->parent->getEntityProjects($project_id, $projets) as $pid => $proj) {            if (isset($projets[$pid])) {
                 $mv = $this->computeProjectMarketValues($proj);
                 $projets[$pid]['market_lots']           = $mv['lots'];
                 $projets[$pid]['market_devis_ht']       = $mv['totals']['devis_ht'];

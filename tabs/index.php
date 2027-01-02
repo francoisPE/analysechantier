@@ -98,19 +98,21 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     print '<th class="right" style="background-color:#eef4fa;">'.$langs->trans('TotalPeriodCol').'</th>';
     print '</tr>';
 
-    print '<tr class="oddeven">';
-    print '<td><strong>'.$langs->trans('FacNetSales').'</strong></td>';
-    $tot_fac = 0.0;
+    // 1. FAC vente brute
+    print '<tr class="oddeven" style="background-color:#f8f9fa;">';
+    print '<td><strong>FAC vente brute</strong></td>';
+    $tot_fac_brute = 0.0;
     foreach ($months as $ym) {
-        $val = (float) ($block['fac'][$ym] ?? 0.0);
-        $tot_fac += $val;
-        print '<td class="right"'.$makeTtAttrs($pid, 'disp_fac', $langs->trans('FacNetSales'), $ym, $val).'>'.price($val).' €</td>';
+        $val = (float) ($block['fac_brute'][$ym] ?? 0.0);
+        $tot_fac_brute += $val;
+        print '<td class="right"><strong>'.price($val).' €</strong></td>';
     }
-    print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_fac).' €</strong></td>';
+    print '<td class="right" style="background-color:#eef4fa;"><strong>'.price($tot_fac_brute).' €</strong></td>';
     print '</tr>';
 
+    // 2. Détails : dont cotraitancefac, cotraitance faf, révision prix, pénalités, CIE
     $specials = array(
-        'cotraitance_fac' => $langs->trans('CotraitanceFac'),
+        'cotraitance_fac' => 'dont '.$langs->trans('CotraitanceFac'),
         'cotraitance'     => $langs->trans('CotraitanceFaf'),
         'revision'        => $langs->trans('PriceRevision'),
         'penalite'        => $langs->trans('PenaltiesFac'),
@@ -131,6 +133,19 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
         print '</tr>';
     }
 
+    // 3. FAC vente nette
+    print '<tr class="oddeven">';
+    print '<td><strong>'.$langs->trans('FacNetSales').'</strong></td>';
+    $tot_fac = 0.0;
+    foreach ($months as $ym) {
+        $val = (float) ($block['fac'][$ym] ?? 0.0);
+        $tot_fac += $val;
+        print '<td class="right"'.$makeTtAttrs($pid, 'tab_fac', $langs->trans('FacNetSales'), $ym, $val).'>'.price($val).' €</td>';
+    }
+    print '<td class="right" style="background-color:#f9f9f9;"><strong>'.price($tot_fac).' €</strong></td>';
+    print '</tr>';
+
+    // 4. Wec/FAE
     print '<tr class="oddeven">';
     print '<td><strong>'.$langs->trans('WecFaeTitle').'</strong> <span class="opacitymedium small">'.$langs->trans('WecFaeSub').'</span></td>';
     $tot_wec = 0.0;
@@ -196,12 +211,12 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     print '<td class="right" style="background-color:#eef4fa;"><strong>'.price($tot_faf_all).' €</strong></td>';
     print '</tr>';
 
+    //marge brute
     print '<tr class="liste_total">';
     print '<td><strong>'.$langs->trans('GrossMarginTitle').'</strong></td>';
     $tot_marge = 0.0;
     foreach ($months as $ym) {
         $m_val = ((float) ($block['fac'][$ym] ?? 0.0))
-               + ((float) ($block['cotraitance'][$ym] ?? 0.0))
                + ((float) ($block['wec_fae'][$ym] ?? 0.0))
                - $tot_faf_by_month[$ym]
                - ((float) ($block['cout_mo'][$ym] ?? 0.0));
@@ -212,6 +227,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
     $tot_color = ($tot_marge < 0) ? ' style="color:#c00;"' : '';
     print '<td class="right"'.$tot_color.'><strong>'.price($tot_marge).' €</strong></td>';
     print '</tr>';
+
 
     $tot_fg_all = 0.0;
     foreach ($months as $ym) { $tot_fg_all += (float) ($block['frais_generaux'][$ym] ?? 0.0); }

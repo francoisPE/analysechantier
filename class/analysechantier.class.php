@@ -126,7 +126,7 @@ class AnalyseChantier
     }
 
     /** @return array<int, Project> */
-    public function getEntityProjects(int $project_id = 0): array
+    public function getEntityProjects(int $project_id = 0, array $only_ids = array()): array
     {
         global $user;
         $list = array();
@@ -143,11 +143,12 @@ class AnalyseChantier
         if (is_array($allowed)) {
             foreach (array_keys($allowed) as $pid) {
                 $pid = (int) $pid;
-                if ($pid > 0) {
-                    $p = new Project($this->db);
-                    if ($p->fetch($pid) > 0) {
-                        $list[$pid] = $p;
-                    }
+                if ($pid <= 0 || (!empty($only_ids) && !isset($only_ids[$pid]))) {
+                    continue;
+                }
+                $p = new Project($this->db);
+                if ($p->fetch($pid) > 0) {
+                    $list[$pid] = $p;
                 }
             }
         }

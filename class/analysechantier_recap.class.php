@@ -14,17 +14,19 @@ class AnalyseChantierRecap
     {
         $zero = array_fill_keys($months, 0.0);
         return array(
-            'fac'             => $zero,
-            'cotraitance'     => $zero, // <-- Ajouté
+            'fac_brute'       => $zero,
             'cotraitance_fac' => $zero,
+            'cotraitance'     => $zero,
+            'revision'        => $zero,
             'penalite'        => $zero,
             'cie'             => $zero,
-            'revision'        => $zero,
+            'fac'             => $zero, // FAC vente nette
             'wec_fae'         => $zero,
             'heures'          => $zero,
             'cout_mo'         => $zero,
             'faf_products'    => array(),
             'alerts'          => array(),
+            'frais_generaux' => $zero,
         );
     }
 
@@ -140,15 +142,13 @@ class AnalyseChantierRecap
         foreach ($active_ym as $pid => $ym_list) {
             foreach (array_keys($ym_list) as $ym) {
                 $v_ctf       = $cat->calcCotraitanceFac($pid, $ym)['total'];
-                $v_fac_nette = round($cat->calcDispFac($pid, $ym)['total'] + $cat->calcOrphFac($pid, $ym)['total'] + $v_ctf, 2);
+                $v_fac_brute = round($cat->calcDispFac($pid, $ym)['total'] + $cat->calcOrphFac($pid, $ym)['total'] + $v_ctf, 2);
                 $v_cot       = $cat->calcCotraitanceFaf($pid, $ym)['total'];
                 $v_rev       = $cat->calcRevision($pid, $ym)['total'];
                 $v_pen       = $cat->calcPenalite($pid, $ym)['total'];
                 $v_cie       = $cat->calcCie($pid, $ym)['total'];
+                $v_fac_nette = $cat->calcTabFac($pid, $ym)['total']; // Inclut FAC brute + cotraitance FAF + révision + pénalité + CIE (client & fourn)
                 $v_wec       = $cat->calcWecFae($pid, $ym)['total'];
-
-                // Formule exacte : FAC vente brute = FAC vente nette + cie + penalite + revision + cotraitance faf
-                $v_fac_brute = round($v_fac_nette + $v_cie + $v_pen + $v_rev + $v_cot, 2);
 
                 $synthese['fac_brute'][$ym]       += $v_fac_brute;
                 $synthese['cotraitance_fac'][$ym] += $v_ctf;
