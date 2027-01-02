@@ -363,7 +363,7 @@ class AnalyseChantier
         return $html;
     }
     /**
-     * Retourne les temps passés via la méthode native Task::fetchTimeSpentArray() de Dolibarr.
+     * Retourne les temps passés via la méthode native Task::fetchTimeSpentArray() de Dolibarr V21.
      * @return array<int, array<int, array{date: int, duration: float}>>
      */
     public function getProjectTasksTimeSpent(int $project_id): array
@@ -375,27 +375,36 @@ class AnalyseChantier
 
         $task_static = new Task($this->db);
         $raw_tasks   = $task_static->getTasksArray(null, null, $project_id);
-        if (!is_array($raw_tasks)) {
+        if (!is_array($raw_tasks) || empty($raw_tasks)) {
             return $by_task;
         }
 
+        $task_ids = array();
         foreach ($raw_tasks as $t) {
-            $tid        = (int) $t->id;
-            $task_obj   = new Task($this->db);
-            $task_obj->id = $tid;
-            $times      = $task_obj->fetchTimeSpentArray();
-            if (is_array($times)) {
-                foreach ($times as $ts) {
+            $task_ids[] = (int) $t->id;
+        }
+
+        $times = $task_static->fetchTimeSpentArray("AND fk_element IN (".implode(',', $task_ids).")");
+        if (is_array($times)) {
+            foreach ($times as $ts) {
+                $ts_obj   = is_object($ts) ? $ts : (object) $ts;
+                $tid      = (int) ($ts_obj->fk_element ?? $ts_obj->fk_task ?? 0);
+                $raw_date = $ts_obj->element_date ?? $ts_obj->timespent_date ?? $ts_obj->task_date ?? 0;
+                $date_ts  = is_numeric($raw_date) ? (int) $raw_date : $this->db->jdate($raw_date);
+                $dur      = (float) ($ts_obj->element_duration ?? $ts_obj->timespent_duration ?? $ts_obj->task_duration ?? 0.0);
+
+                if ($tid > 0 && $date_ts > 0) {
                     $by_task[$tid][] = array(
-                        'date'     => (int) ($ts['element_date'] ?? $ts['task_date'] ?? 0),
-                        'duration' => (float) ($ts['element_duration'] ?? $ts['task_duration'] ?? 0.0),
+                        'date'     => $date_ts,
+                        'duration' => $dur,
                     );
                 }
             }
         }
         return $by_task;
     }
-    /**
+
+     /**
      * Retourne la configuration ordonnée des comptes spéciaux
      * @return array<string, array{const: string, default: string, label_key: string}>
      */

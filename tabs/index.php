@@ -78,7 +78,7 @@ function renderRollingTable(int $pid, array $block, array $months, array $faf_pr
         if (abs($val) < 0.005) {
             return ' class="right"';
         }
-        return ' class="right ac-tt-projet" data-tt-proj="'.$proj_id.'" data-tt-type="'.dol_escape_htmltag($type).'" data-tt-title="'.dol_escape_htmltag($title).'" data-tt-mois="'.dol_escape_htmltag($ym).'"';
+        return ' class="right ac-tt-cell" data-tt-projet="'.$proj_id.'" data-tt-type="'.dol_escape_htmltag($type).'" data-tt-title="'.dol_escape_htmltag($title).'" data-tt-mois="'.dol_escape_htmltag($ym).'"';
     };
 
     $b_thick = '2px solid #2c3e50';
@@ -315,7 +315,8 @@ if (empty($projets)) {
         print '<div class="fichecenter">';
         print '<div class="titre" style="margin-bottom:4px;">'.$proj_link.$badge_html.'</div>';
         print $analyse->renderMarketLotsHeader($p['market_lots'] ?? array(), array('devis_ht' => $p['market_devis_ht'] ?? 0.0, 'os_ht' => $p['market_os_ht'] ?? 0.0, 'fac_ht' => $p['market_fac_ht'] ?? 0.0, 'cotraitance_ht' => $p['market_cotraitance_ht'] ?? 0.0));
-        renderRollingTable((int) $pid, $p['data'], $months, $faf_products, $url_ajax, $analyse, $langs);
+        $tt_pid = ((int) $pid === 0) ? -1 : (int) $pid;
+        renderRollingTable($tt_pid, $p['data'], $months, $faf_products, $url_ajax, $analyse, $langs);
         print '</div>';
     }
 }
